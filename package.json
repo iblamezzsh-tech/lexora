@@ -10,7 +10,9 @@
     "test": "tsx --test tests/*.test.ts tests/*.test.mjs",
     "lint": "eslint .",
     "test:e2e": "playwright test",
-    "serve": "serve out -l 3000"
+    "serve": "serve out -l 3000",
+    "format:check": "prettier --check \"app/**/*.{ts,tsx,css}\" \"components/**/*.{ts,tsx}\" \"lib/**/*.ts\" \"tests/**/*.{ts,mjs}\" \"e2e/**/*.ts\" \"scripts/**/*.mjs\" \"*.ts\" \"*.mjs\" \"vercel.json\"",
+    "format": "prettier --write \"app/**/*.{ts,tsx,css}\" \"components/**/*.{ts,tsx}\" \"lib/**/*.ts\" \"tests/**/*.{ts,mjs}\" \"e2e/**/*.ts\" \"scripts/**/*.mjs\" \"*.ts\" \"*.mjs\" \"vercel.json\""
   },
   "dependencies": {
     "next": "^16.0.10",
@@ -19,17 +21,18 @@
     "ts-fsrs": "5.2.3"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
+    "@playwright/test": "^1.56.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "tsx": "^4.20.0",
+    "axe-core": "4.14.1",
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.0.10",
-    "@playwright/test": "^1.56.1",
-    "serve": "^14.2.4",
     "fake-indexeddb": "6.2.4",
-    "axe-core": "4.14.1"
+    "prettier": "3.6.2",
+    "serve": "^14.2.4",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=22"

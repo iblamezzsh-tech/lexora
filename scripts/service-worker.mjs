@@ -1,6 +1,6 @@
 /** Pure generator so release behavior can be tested without a browser. */
-export function renderWorker(cache,urls){
- return `const CACHE=${JSON.stringify(cache)},ASSETS=${JSON.stringify(urls)};
+export function renderWorker(cache, urls) {
+  return `const CACHE=${JSON.stringify(cache)},ASSETS=${JSON.stringify(urls)};
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener("message",event=>{if(event.data?.type==="ACTIVATE_UPDATE")event.waitUntil(self.skipWaiting());});
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>{const old=keys.filter(k=>k.startsWith("lexora-shell-")&&k!==CACHE);return Promise.all(old.slice(0,-2).map(k=>caches.delete(k)));}).then(()=>self.clients.claim())));
