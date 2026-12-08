@@ -41,7 +41,10 @@ export async function load():Promise<State>{
  }finally{db.close();}
 }
 export async function persist(state:State,expected:number,previous?:State,forceBackup=false):Promise<State>{
- const db=await open(),next={...state,revision:expected+1};
+ const next={...state,revision:expected+1};
+ // Validate before opening a write transaction; retain object identities for incremental writes.
+ const checked=validateBackup(next);if(next.session&&!checked.session)throw Error("Session data is invalid.");
+ const db=await open();
  try{return await new Promise<State>((resolve,reject)=>{
    const tx=db.transaction([...STORES,LEGACY],"readwrite"),meta=tx.objectStore("meta");
    let reason:Error|undefined;
@@ -72,20 +75,21 @@ export async function persist(state:State,expected:number,previous?:State,forceB
 }
 export async function recoveryExport():Promise<unknown>{
  const db=await open();try{const tx=db.transaction([...STORES,LEGACY],"readonly");
- const values=await Promise.all([...STORES,LEGACY].map(name=>request(tx.objectStore(name).getAll())));
+ const values=await Promise.all([...STORES,LEGACY].map(async name=>{const store=tx.objectStore(name);const [keys,values]=await Promise.all([request(store.getAllKeys()),request(store.getAll())]);return {keys,values};}));
  return Object.fromEntries([...STORES,LEGACY].map((name,i)=>[name,values[i]]));}finally{db.close();}
 }
 export async function localBackup():Promise<State|null>{const db=await open();try{const tx=db.transaction("backups","readonly");const store=tx.objectStore("backups");const candidates=await Promise.all([request(store.get("daily")),request(store.get("pre-migration")),request(store.get("before-destructive"))]);const valid=candidates.flatMap(v=>{if(!v)return [];try{return [validateBackup(v)];}catch{return [];}}).sort((a,b)=>b.revision-a.revision);return valid[0]??null;}finally{db.close();}}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 const timestamp=(v:unknown):v is number=>finite(v)&&v<=8640000000000000;
+const validId=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=180&&!["__proto__","constructor","prototype"].includes(v);
 const bounded=(v:unknown,max=2000):v is string=>typeof v==="string"&&v.length<=max;
 const str=(v:unknown):v is string=>typeof v==="string";
 const rating=(v:unknown)=>[1,2,3,4].includes(v as number);
 export function validateBackup(raw:unknown):State {
   if(!object(raw)||raw.version!==1||!Array.isArray(raw.words)||!object(raw.reviews)||!Array.isArray(raw.attempts)||!Array.isArray(raw.collections)||!object(raw.settings)) throw Error("Unsupported or invalid Lexora backup.");
   const words:Word[]=raw.words.map(w=>{
-    if(!object(w)||!str(w.id)||!w.id||["__proto__","constructor","prototype"].includes(w.id)||!timestamp(w.createdAt)||!timestamp(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
+    if(!object(w)||!validId(w.id)||!timestamp(w.createdAt)||!timestamp(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
     for(const k of Object.keys(blankWord)) if(k!=="favorite"&&k!=="category"&&!bounded(w[k])) throw Error("Invalid vocabulary field: "+k);
     if(typeof w.favorite!=="boolean"||!CATEGORIES.includes(w.category as Word["category"])) throw Error("Invalid word category.");
     if(w.memoryResetAt!==undefined&&!timestamp(w.memoryResetAt))throw Error("Invalid memory reset timestamp.");
@@ -99,13 +103,14 @@ export function validateBackup(raw:unknown):State {
     if(!Object.hasOwn(raw.reviews,w.id)) throw Error("Missing review state.");
     const r=raw.reviews[w.id];
     if(!object(r)||!timestamp(r.due)||!finite(r.interval)||r.interval>366||!finite(r.repetitions)||!Number.isSafeInteger(r.repetitions)||!finite(r.lapses)||!Number.isSafeInteger(r.lapses)||!["new","learning","review"].includes(r.stage as string)) throw Error("Invalid review state.");
+    if(r.resetAt!==undefined&&!timestamp(r.resetAt))throw Error("Invalid reset date.");
     const memory=r.memory;
     if(memory!==undefined&&(!object(memory)||!finite(memory.stability)||!finite(memory.difficulty)||memory.difficulty>10||!finite(memory.elapsed_days)||!finite(memory.scheduled_days)||!finite(memory.learning_steps)||!finite(memory.reps)||!finite(memory.lapses)||![0,1,2,3].includes(memory.state as number)||(memory.last_review!==undefined&&!timestamp(memory.last_review))))throw Error("Invalid memory state.");
-    if(r.skills!==undefined){if(!object(r.skills))throw Error("Invalid skill memory.");for(const [mode,value] of Object.entries(r.skills)){if(!MODES.slice(0,-1).includes(mode as Attempt["mode"])||!object(value)||!timestamp(value.due)||!finite(value.interval)||value.interval>366||!finite(value.repetitions)||!finite(value.lapses)||!["new","learning","review"].includes(value.stage as string))throw Error("Invalid skill review.");const mem=value.memory;if(mem!==undefined&&(!object(mem)||!finite(mem.stability)||!finite(mem.difficulty)||mem.difficulty>10||!finite(mem.elapsed_days)||!finite(mem.scheduled_days)||!finite(mem.learning_steps)||!finite(mem.reps)||!finite(mem.lapses)||![0,1,2,3].includes(mem.state as number)||(mem.last_review!==undefined&&!timestamp(mem.last_review))))throw Error("Invalid skill memory parameters.");}}
+    if(r.skills!==undefined){if(!object(r.skills))throw Error("Invalid skill memory.");for(const [mode,value] of Object.entries(r.skills)){if(!MODES.slice(0,-1).includes(mode as Attempt["mode"])||!object(value)||!timestamp(value.due)||!finite(value.interval)||value.interval>366||!finite(value.repetitions)||!finite(value.lapses)||!["new","learning","review"].includes(value.stage as string))throw Error("Invalid skill review.");if(value.resetAt!==undefined&&!timestamp(value.resetAt))throw Error("Invalid skill reset date.");const mem=value.memory;if(mem!==undefined&&(!object(mem)||!finite(mem.stability)||!finite(mem.difficulty)||mem.difficulty>10||!finite(mem.elapsed_days)||!finite(mem.scheduled_days)||!finite(mem.learning_steps)||!finite(mem.reps)||!finite(mem.lapses)||![0,1,2,3].includes(mem.state as number)||(mem.last_review!==undefined&&!timestamp(mem.last_review))))throw Error("Invalid skill memory parameters.");}}
     reviews[w.id]=r as unknown as Review;
   }
   const attempts:Attempt[]=raw.attempts.map(a=>{
-    if(!object(a)||!str(a.id)||!str(a.wordId)||!timestamp(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!bounded(a.answer)||!bounded(a.expected,4000)) throw Error("Invalid review history.");
+    if(!object(a)||!validId(a.id)||!validId(a.wordId)||!timestamp(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!bounded(a.answer)||!bounded(a.expected,4000)) throw Error("Invalid review history.");
     if(a.sessionId!==undefined&&!bounded(a.sessionId,180))throw Error("Invalid session identifier.");
     if(a.activeMs!==undefined&&(!finite(a.activeMs)||a.activeMs>3600000))throw Error("Invalid active study time.");
     return a as unknown as Attempt;
@@ -115,11 +120,11 @@ export function validateBackup(raw:unknown):State {
   for(const a of attempts){const list=history.get(a.wordId)??[];list.push(a);history.set(a.wordId,list);}
   for(const w of words){const entries=(history.get(w.id)??[]).filter(a=>a.at>=(w.memoryResetAt??w.createdAt));reviews[w.id]=restoreSkills(restoreMemory(reviews[w.id],entries),entries);}
   const s=raw.settings;
-  const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true,pronunciation:s.pronunciation==="en-GB"?"en-GB":"en-US"};
+  const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true,pronunciation:s.pronunciation==="en-GB"?"en-GB":"en-US",retention:typeof s.retention==="number"&&s.retention>=0.8&&s.retention<=0.95?s.retention:0.9};
   let session:Session|null=null;
   const z=raw.session;
-  if(object(z)&&str(z.id)&&MODES.includes(z.mode as Session["mode"])&&timestamp(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&bounded(q.prompt,5000)&&bounded(q.expected,4000)&&Array.isArray(q.options)&&q.options.every(str))) session={...z,draft:bounded(z.draft)?z.draft:"",revealed:z.revealed===true,targetMs:finite(z.targetMs)&&z.targetMs<=3600000?z.targetMs:undefined,elapsedMs:finite(z.elapsedMs)&&z.elapsedMs<=86400000?z.elapsedMs:0} as unknown as Session;
-  return {version:1,revision:finite(raw.revision)?raw.revision:0,words,reviews,attempts,collections:[...new Set([...raw.collections,...words.flatMap(memberships)])],settings,session};
+  if(object(z)&&validId(z.id)&&MODES.includes(z.mode as Session["mode"])&&timestamp(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.questions.length<=100&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&bounded(q.prompt,5000)&&bounded(q.expected,4000)&&Array.isArray(q.options)&&q.options.length<=24&&q.options.every(v=>bounded(v,2000)))) session={...z,draft:bounded(z.draft)?z.draft:"",revealed:z.revealed===true,targetMs:finite(z.targetMs)&&z.targetMs<=3600000?z.targetMs:undefined,elapsedMs:finite(z.elapsedMs)&&z.elapsedMs<=86400000?z.elapsedMs:0} as unknown as Session;
+  return {version:1,revision:finite(raw.revision)&&Number.isSafeInteger(raw.revision)?raw.revision:0,words,reviews,attempts,collections:[...new Set([...raw.collections,...words.flatMap(memberships)])],settings,session};
 }
 export function parseDelimited(input:string):[string,string][] {
   const text=input.replace(/^\uFEFF/,"").trim();if(!text)return [];
@@ -138,3 +143,32 @@ export function exportFile(name:string,content:string,type:string) {
 
 /** Protect exported cells from formula execution by spreadsheet software. JSON backups retain exact text. */
 export function csvCell(value:string):string {const safe=/^[\s\u0000-\u001f]*[=+@-]/.test(value)?"'"+value:value;return '"'+safe.replace(/"/g,'""')+'"';}
+
+/** Recover a damaged workspace without requiring a successful normal load. */
+export async function recoverWorkspace(input?:State):Promise<State>{
+ const snapshot=input?validateBackup(input):await localBackup();
+ if(!snapshot)throw Error("No valid recovery snapshot. Import a previously exported Lexora backup.");
+ const db=await open();
+ try{return await new Promise<State>((resolve,reject)=>{
+   const tx=db.transaction([...STORES,LEGACY],"readwrite");
+   let result:State|undefined,reason:unknown;
+   const stores=[...STORES.filter(n=>n!=="backups"),LEGACY];
+   const reads=stores.map(name=>{const store=tx.objectStore(name);return Promise.all([request(store.getAllKeys()),request(store.getAll())]);});
+   Promise.all(reads).then(raw=>{
+     try{
+       const meta=raw[0][1][0] as Meta|undefined;
+       const legacy=raw[4][1][0] as State|undefined;
+       const revision=Math.max(Number.isSafeInteger(meta?.revision)?meta!.revision:0,Number.isSafeInteger(legacy?.revision)?legacy!.revision:0,snapshot.revision)+1;
+       result={...snapshot,revision};
+       tx.objectStore("backups").put(Object.fromEntries(stores.map((n,i)=>[n,{keys:raw[i][0],values:raw[i][1]}])),"pre-recovery-raw");
+       for(const name of ["meta","words","reviews","attempts"] as const)tx.objectStore(name).clear();
+       tx.objectStore("meta").put(split(result),KEY);
+       for(const word of result.words)tx.objectStore("words").put(word,word.id);
+       for(const [id,review] of Object.entries(result.reviews))tx.objectStore("reviews").put(review,id);
+       for(const attempt of result.attempts)tx.objectStore("attempts").put(attempt,attempt.id);
+     }catch(e){reason=e;tx.abort();}
+   }).catch(e=>{reason=e;try{tx.abort();}catch{/* transaction already failed */}});
+   tx.oncomplete=()=>result?resolve(result):reject(Error("Recovery did not complete."));
+   tx.onerror=()=>reject(reason??tx.error);tx.onabort=()=>reject(reason??tx.error??Error("Recovery aborted."));
+ });}finally{db.close();}
+}

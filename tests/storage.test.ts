@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {load,persist,localBackup,csvCell,validateBackup} from "../lib/storage";
+import {load,persist,localBackup,csvCell,validateBackup,recoverWorkspace} from "../lib/storage";
 import {blankWord,emptyState,saveWord} from "../lib/model";
 test("normalised storage writes changed records, rejects stale revisions, and retains recovery snapshot",async()=>{
  const initial=await load();assert.equal(initial.words.length,0);
@@ -28,3 +28,6 @@ test("legacy database migration preserves vocabulary, revision and history",asyn
 });
 
 test("explicit restore snapshots preserve the replaced workspace even when IDs are identical",async()=>{const state=await load();const word=state.words[0];const edited=saveWord(state,{...word,meaning:"updated meaning"},word.id,Date.now(),true);const saved=await persist(edited,state.revision,state,true);assert.equal((await localBackup())?.words[0].meaning,word.meaning);assert.equal((await load()).words[0].meaning,"updated meaning");assert.equal(saved.revision,state.revision+1);});
+
+test("corrupted current records can be restored from a valid local snapshot",async()=>{const state=await load();await new Promise<void>((resolve,reject)=>{const req=indexedDB.open("lexora",2);req.onsuccess=()=>{const db=req.result,tx=db.transaction("reviews","readwrite");tx.objectStore("reviews").delete(state.words[0].id);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};};req.onerror=()=>reject(req.error);});await assert.rejects(()=>load());const restored=await recoverWorkspace();assert.ok(restored.words.length);assert.equal((await load()).revision,restored.revision);});
+test("invalid data is rejected before committing",async()=>{const state=await load();const bad={...state,words:state.words.map(w=>({...w,memberships:Array.from({length:101},(_,i)=>String(i))}))};await assert.rejects(()=>persist(bad,state.revision,state));assert.equal((await load()).revision,state.revision);});
