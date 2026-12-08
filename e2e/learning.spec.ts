@@ -77,5 +77,6 @@ test("dictionary selection is editable and keeps the source",async({page})=>{
  await page.getByRole("button",{name:"Save word"}).click();
  await expect(page.getByRole("status")).toHaveText("Word saved");
  await page.getByRole("button",{name:/allocate ajratmoq/}).click();
- await expect(page.getByLabel("Source",{exact:true})).toHaveValue(/Free Dictionary API/);
+ await expect(page.getByRole("dialog",{name:"Edit vocabulary"})).toBeVisible();
+ await expect(page.locator("textarea[data-field=source]")).toHaveValue(/Free Dictionary API/);
 });

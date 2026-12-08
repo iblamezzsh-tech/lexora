@@ -14,9 +14,17 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - name: Capture generated dependency lockfile for repository integration
+        run: node -e 'const s=JSON.stringify(require("./package-lock.json"));for(let i=0;i<s.length;i+=6000)console.log("LEXORA_LOCK_PART:"+String(i/6000)+":"+s.slice(i,i+6000));console.log("LEXORA_LOCK_END:"+s.length)'
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: test-results/
+          retention-days: 3
