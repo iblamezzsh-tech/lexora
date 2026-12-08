@@ -89,7 +89,7 @@ export function validateBackup(raw:unknown):State {
     for(const k of Object.keys(blankWord)) if(k!=="favorite"&&k!=="category"&&!bounded(w[k])) throw Error("Invalid vocabulary field: "+k);
     if(typeof w.favorite!=="boolean"||!CATEGORIES.includes(w.category as Word["category"])) throw Error("Invalid word category.");
     if(w.memoryResetAt!==undefined&&!timestamp(w.memoryResetAt))throw Error("Invalid memory reset timestamp.");
-    if(w.memberships!==undefined&&(!Array.isArray(w.memberships)||w.memberships.length>100||!w.memberships.every(v=>bounded(v,80))))throw Error("Invalid collection membership.");
+    if(w.memberships!==undefined&&(!Array.isArray(w.memberships)||w.memberships.length>100||!w.memberships.every(v=>bounded(v,2000))))throw Error("Invalid collection membership.");
     if(w.variants!==undefined&&!bounded(w.variants,1000))throw Error("Invalid spelling variants.");
     return w as unknown as Word;
   });
@@ -108,7 +108,7 @@ export function validateBackup(raw:unknown):State {
     if(!object(a)||!str(a.id)||!str(a.wordId)||!timestamp(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!bounded(a.answer)||!bounded(a.expected,4000)) throw Error("Invalid review history.");
     return a as unknown as Attempt;
   });
-  if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(c=>bounded(c,80))) throw Error("Invalid history or collections.");
+  if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(c=>bounded(c,2000))) throw Error("Invalid history or collections.");
   const history=new Map<string,Attempt[]>();
   for(const a of attempts){const list=history.get(a.wordId)??[];list.push(a);history.set(a.wordId,list);}
   for(const w of words){const entries=(history.get(w.id)??[]).filter(a=>a.at>=(w.memoryResetAt??w.createdAt));reviews[w.id]=restoreSkills(restoreMemory(reviews[w.id],entries),entries);}

@@ -58,10 +58,10 @@ test("wrong recall is retried and unfinished review survives reload",async({page
  await page.getByRole("button",{name:/Start learning/}).click();
  await page.getByRole("button",{name:"Reveal answer"}).click();
  await page.getByRole("button",{name:/1 Again/}).click();
- await expect(page.getByText("2 of 2",{exact:true})).toBeVisible();
+ await expect(page.getByTestId("session-position").filter({hasText:"2 of 2"})).toBeVisible();
  await page.reload();
  await page.getByRole("button",{name:/Continue session/}).click();
- await expect(page.getByText("2 of 2",{exact:true})).toBeVisible();
+ await expect(page.getByTestId("session-position").filter({hasText:"2 of 2"})).toBeVisible();
  await page.getByRole("button",{name:"Reveal answer"}).click();
  await page.getByRole("button",{name:/3 Good/}).click();
  await expect(page.getByTestId("session-complete")).toBeVisible();
