@@ -10,22 +10,25 @@ export interface WordContent {
   term:string; meaning:string; definition:string; uzbek:string; russian:string;
   pos:string; ipa:string; example:string; synonyms:string; antonyms:string;
   collocations:string; family:string; source:string; notes:string;
-  collection:string; category:Category; favorite:boolean;
+  collection:string; memberships?:string[]; variants?:string; category:Category; favorite:boolean;
 }
-export interface Word extends WordContent { id:string; createdAt:number; updatedAt:number }
-export interface Review { due:number; interval:number; repetitions:number; lapses:number; stage:"new"|"learning"|"review"; memory?: Memory }
+export interface Word extends WordContent { id:string; createdAt:number; updatedAt:number; memoryResetAt?:number }
+export interface Review { due:number; interval:number; repetitions:number; lapses:number; stage:"new"|"learning"|"review"; memory?: Memory; skills?: Partial<Record<ExerciseMode,Review>> }
 export interface Memory { stability:number; difficulty:number; elapsed_days:number; scheduled_days:number; learning_steps:number; reps:number; lapses:number; state:0|1|2|3; last_review?:number }
 export interface Attempt { id:string; wordId:string; at:number; mode:ExerciseMode; rating:Rating; correct:boolean; answer:string; expected:string; selfAssessed:boolean; }
 export interface Question { wordId:string; mode:ExerciseMode; prompt:string; expected:string; options:string[] }
 export interface Session { id:string; mode:Mode; questions:Question[]; index:number; startedAt:number; draft?:string; revealed?:boolean }
-export interface Settings { theme:Theme; goal:number; newLimit:number; strict:boolean }
+export interface Settings { theme:Theme; goal:number; newLimit:number; strict:boolean; pronunciation?:"en-US"|"en-GB" }
 export interface State { version:1; revision:number; words:Word[]; reviews:Record<string,Review>; attempts:Attempt[]; collections:string[]; settings:Settings; session:Session|null }
 export const blankWord:WordContent = {term:"",meaning:"",definition:"",uzbek:"",russian:"",pos:"",ipa:"",example:"",synonyms:"",antonyms:"",collocations:"",family:"",source:"",notes:"",collection:"",category:"General English",favorite:false};
-export const DEFAULT_SETTINGS:Settings = { theme:"system",goal:10,newLimit:10,strict:true };
+export const DEFAULT_SETTINGS:Settings = { theme:"system",goal:10,newLimit:10,strict:true,pronunciation:"en-US" };
 export function emptyState():State { return {version:1,revision:0,words:[],reviews:{},attempts:[],collections:[],settings:{...DEFAULT_SETTINGS},session:null}; }
 export const DAY = 86400000;
 export const normalize = (s:string) => s.normalize("NFKC").trim().toLocaleLowerCase("en-US").replace(/\s+/g," ");
 export const dayKey = (t:number) => { const d=new Date(t); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
+export function memberships(w:Pick<WordContent,"collection"|"memberships">):string[]{return [...new Set((w.memberships??[w.collection]).map(x=>x.trim()).filter(Boolean))];}
+export function inCollection(w:WordContent,c:string){return !c||memberships(w).includes(c);}
+export function withMemberships<T extends WordContent>(w:T,names:string[]):T {const list=[...new Set(names.map(x=>x.trim()).filter(Boolean))];return {...w,collection:list[0]??"",memberships:list};}
 export function newReview(now:number):Review { return {due:now,interval:0,repetitions:0,lapses:0,stage:"new"}; }
 const scheduler=fsrs({request_retention:0.9,maximum_interval:365,enable_fuzz:false});
 export function schedule(previous:Review,rating:Rating,now:number):Review {
@@ -52,10 +55,12 @@ export function saveWord(s:State,input:WordContent,id:string,now:number,editing=
   const old=s.words.find(w=>w.id===id);
   if(editing&&!old) throw Error("This word no longer exists.");
   if(!editing&&old) throw Error("Duplicate identifier.");
-  const item:Word={...input,term,meaning,id,createdAt:old?.createdAt??now,updatedAt:now};
+  const item:Word=withMemberships({...input,term,meaning,id,createdAt:old?.createdAt??now,updatedAt:now},memberships(input));
   const changed=old&&(normalize(old.term)!==normalize(term)||normalize(old.meaning)!==normalize(meaning));
+  if(changed)item.memoryResetAt=now;
+  else if(old?.memoryResetAt!==undefined)item.memoryResetAt=old.memoryResetAt;
   const invalidSession=old&&s.session?.questions.slice(s.session.index).some(q=>q.wordId===id);
-  const collections=input.collection&&!s.collections.includes(input.collection)?[...s.collections,input.collection]:s.collections;
+  const collections=[...new Set([...s.collections,...memberships(item)])];
   return {...s,collections,words:old?s.words.map(w=>w.id===id?item:w):[item,...s.words],reviews:{...s.reviews,[id]:changed||!old?newReview(now):s.reviews[id]},session:invalidSession?null:s.session};
 }
 export function removeWord(s:State,id:string):State {
@@ -72,11 +77,10 @@ export function dueWords(s:State,now:number):Word[] {
   return [...due.filter(w=>s.reviews[w.id].stage!=="new").sort(compare),...due.filter(w=>s.reviews[w.id].stage==="new").sort(compare).slice(0,limit)];
 }
 const escapeRegex=(s:string)=>s.replace(/[.*+?^$${}()|[\]\\]/g,"\\$&");
-export function question(w:Word,mode:ExerciseMode):Question|null {
+export function question(w:Word,mode:ExerciseMode,variant=0):Question|null {
   const base={wordId:w.id,mode,options:[] as string[]};
   if(mode==="flashcard") return {...base,prompt:w.term,expected:w.meaning};
-  if(mode==="reverse") return {...base,prompt:w.meaning,expected:w.term};
-  if(mode==="spelling") return {...base,prompt:w.meaning,expected:w.term};
+  if(mode==="reverse"||mode==="spelling") return {...base,prompt:w.meaning,expected:w.term,options:(w.variants??"").split(/[;\n]/).map(x=>x.trim()).filter(Boolean).slice(0,12)};
   if(mode==="paraphrase") {
     // User-curated equivalents are self-checked against the example, not assumed universally interchangeable.
     if(!w.synonyms.trim()||!w.example.trim()) return null;
@@ -84,13 +88,15 @@ export function question(w:Word,mode:ExerciseMode):Question|null {
   }
   if(mode==="context") {
     if(!w.example.trim()) return null;
-    const pattern=new RegExp("(?<![\\p{L}\\p{N}])"+escapeRegex(w.term)+"(?![\\p{L}\\p{N}])","giu");
-    const prompt=w.example.replace(pattern,"______");
-    if(prompt===w.example) return null;
-    return {...base,prompt,expected:w.term};
+    const forms=[w.term,...(w.variants??"").split(/[;\n]/).map(x=>x.trim()).filter(Boolean)].sort((a,b)=>b.length-a.length);
+    const pattern=new RegExp("(?<![\\p{L}\\p{N}])(?:"+forms.map(escapeRegex).join("|")+")(?![\\p{L}\\p{N}])","giu");
+    const match=w.example.match(pattern);if(!match)return null;
+    return {...base,prompt:w.example.replace(pattern,"______"),expected:match[0]};
   }
   if(mode==="family") {
     if(!w.family.trim()) return null;
+    const forms=w.family.split(/[;\n]/).map(x=>x.trim().match(/^(.+?)\s*\((noun|verb|adjective|adverb|gerund|plural)\)$/i)).filter((x):x is RegExpMatchArray=>!!x);
+    if(forms.length){const selected=forms[variant%forms.length];return {...base,prompt:"Give the "+selected[2].toLowerCase()+" form of “"+w.term+"”.",expected:selected[1],options:forms.filter(x=>x[2].toLowerCase()===selected[2].toLowerCase()).map(x=>x[1])};}
     return {...base,prompt:"Recall the related grammatical forms of "+w.term,expected:w.family};
   }
   return {...base,prompt:"Write a natural sentence using “"+w.term+"”.",expected:w.example||w.meaning};
@@ -99,16 +105,16 @@ export function startSession(s:State,mode:Mode,count:number,now:number,id:string
   const modes:ExerciseMode[]=["flashcard","reverse","spelling","context","paraphrase","family","writing"];
   const stats=new Map<string,{tries:number;misses:number;last:number}>();
   for(const a of s.attempts){const key=a.wordId+":"+a.mode;const v=stats.get(key)??{tries:0,misses:0,last:0};v.tries++;if(!a.correct)v.misses++;v.last=Math.max(v.last,a.at);stats.set(key,v);}
-  const score=(wordId:string,m:ExerciseMode)=>{const v=stats.get(wordId+":"+m);return v?(v.misses+1)/(v.tries+3)+Math.min(0.3,Math.max(0,now-v.last)/(DAY*30)*0.3):0.55;};
-  const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>s.reviews[b.id].lapses-s.reviews[a.id].lapses||s.reviews[a.id].due-s.reviews[b.id].due)).filter(w=>!collection||w.collection===collection);
+  const score=(wordId:string,m:ExerciseMode)=>{const v=stats.get(wordId+":"+m),skill=s.reviews[wordId]?.skills?.[m];const urgency=skill?Math.max(0,Math.min(0.6,(now-skill.due)/DAY*0.15+0.25)):0.3;return (v?(v.misses+1)/(v.tries+3):0.4)+urgency;};
+  const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>s.reviews[b.id].lapses-s.reviews[a.id].lapses||s.reviews[a.id].due-s.reviews[b.id].due)).filter(w=>inCollection(w,collection));
   const questions:Question[]=[];
   for(const w of pool) {
     let q:Question|null;
     if(mode==="mixed") {
-      const candidates=modes.map(m=>question(w,m)).filter((v):v is Question=>v!==null);
+      const candidates=modes.map(m=>question(w,m,stats.get(w.id+":"+m)?.tries??0)).filter((v):v is Question=>v!==null);
       candidates.sort((a,b)=>score(w.id,b.mode)-score(w.id,a.mode));
       q=candidates[0]??null;
-    } else q=question(w,mode);
+    } else q=question(w,mode,stats.get(w.id+":"+mode)?.tries??0);
     if(q) questions.push(q);
     if(questions.length>=count) break;
   }
@@ -121,18 +127,24 @@ export function record(s:State,sessionId:string,index:number,rating:Rating,answe
   if(!session||session.id!==sessionId||session.index!==index) throw Error("This answer was already recorded or the session changed.");
   const q=session.questions[index],review=s.reviews[q.wordId];
   if(!review) throw Error("This word was removed.");
-  const selfAssessed=["flashcard","paraphrase","family","writing"].includes(q.mode);
-  const correct=selfAssessed?rating>=2:checkAnswer(answer,q.expected,s.settings.strict&&q.mode==="spelling");
+  const selfAssessed=!isTyped(q);
+  const correct=selfAssessed?rating>=2:gradeAnswer(q,answer,s.settings.strict);
   const attempt:Attempt={id,wordId:q.wordId,at:now,mode:q.mode,rating,correct,answer,expected:q.expected,selfAssessed};
   // Writing self-assessment is tracked but does not alter the memorisation schedule.
   const scheduled=schedule(review,correct?rating:1,now);
-  const nextReviews=q.mode==="writing"||(correct&&review.due>now&&review.stage==="review")?s.reviews:{...s.reviews,[q.wordId]:scheduled};
+  const aggregate=q.mode==="writing"||(correct&&review.due>now&&review.stage==="review")?review:scheduled;
+  const priorSkill=review.skills?.[q.mode]??newReview(now);
+  const skill=q.mode==="writing"?undefined:schedule(priorSkill,correct?rating:1,now);
+  const nextReviews=skill?{...s.reviews,[q.wordId]:{...aggregate,skills:{...review.skills,[q.mode]:skill}}}:s.reviews;
   const nextIndex=index+1;
   // At most one extra retry per word/mode in a session. No endless failure loop.
   const prior=session.questions.slice(0,index).some(v=>v.wordId===q.wordId&&v.mode===q.mode);
   const questions=!correct&&!prior&&session.questions.length<100?[...session.questions,q]:session.questions;
   return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:nextIndex>=questions.length?null:{...session,questions,index:nextIndex,draft:"",revealed:false}};
 }
+export function isTyped(q:Question){return ["reverse","spelling","context"].includes(q.mode)||(q.mode==="family"&&q.options.length>0);}
+export function gradeAnswer(q:Question,answer:string,strict:boolean){const exact=strict&&q.mode==="spelling";return [q.expected,...q.options].some(v=>checkAnswer(answer,v,exact));}
+export function restoreSkills(review:Review,attempts:Attempt[]):Review {if(review.skills)return review;const skills:Partial<Record<ExerciseMode,Review>>={};for(const a of attempts.filter(x=>x.mode!=="writing").sort((a,b)=>a.at-b.at))skills[a.mode]=schedule(skills[a.mode]??newReview(a.at),a.correct?a.rating:1,a.at);return Object.keys(skills).length?{...review,skills}:review;}
 export function checkAnswer(answer:string,expected:string,strict:boolean) {
   return strict?answer.trim().normalize("NFC")===expected.trim().normalize("NFC"):normalize(answer)===normalize(expected);
 }
@@ -169,7 +181,7 @@ export function bulkAdd(s:State,inputs:WordContent[],makeId:()=>string,now:numbe
    if(seen.has(key)){skipped++;continue;}
    const id=makeId();if(ids.has(id))throw Error("Duplicate identifier.");
    seen.add(key);ids.add(id);words.push({...input,term,meaning,id,createdAt:now,updatedAt:now});reviews[id]=newReview(now);
-   if(input.collection)collections.add(input.collection);
+   for(const c of memberships(input))collections.add(c);
  }
  return {state:{...s,words:[...words.reverse(),...s.words],reviews,collections:[...collections]},added:words.length,skipped};
 }

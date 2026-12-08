@@ -10,4 +10,4 @@ export const INFO:Record<Mode,[string,string,string]>={
  mixed:["Mixed challenge","Work on the items and modes you miss.","08"]
 };
 export const ratingLabels=["Again","Hard","Good","Easy"];
-export function speak(term:string){if("speechSynthesis" in window){window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(term);utterance.lang="en-US";window.speechSynthesis.speak(utterance);}}
+export function speak(term:string,language:"en-US"|"en-GB"="en-US"){if("speechSynthesis" in window){window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(term);utterance.lang=language;window.speechSynthesis.speak(utterance);}}

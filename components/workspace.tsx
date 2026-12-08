@@ -20,7 +20,7 @@ const uid=()=>crypto.randomUUID();
 function Glyph({name}:{name:Page}){return <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[name]}/></svg>}
 export default function Workspace(){
  const [data,setData]=useState<State|null>(null);
- const current=useRef<State|null>(null), busyRef=useRef(false);
+ const current=useRef<State|null>(null), busyRef=useRef(false), channel=useRef<BroadcastChannel|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [page,setPage]=useState<Page>("Today"),[editor,setEditor]=useState<Word|"new"|null>(null),[bulk,setBulk]=useState(false),[studying,setStudying]=useState(false),[complete,setComplete]=useState(false);
  const [collectionFilter,setCollectionFilter]=useState("");
@@ -33,10 +33,13 @@ export default function Workspace(){
  useEffect(()=>{if(!data)return;const mq=window.matchMedia("(prefers-color-scheme: dark)");const apply=()=>{document.documentElement.dataset.theme=data.settings.theme==="system"?(mq.matches?"dark":"light"):data.settings.theme;};apply();mq.addEventListener("change",apply);return()=>mq.removeEventListener("change",apply);},[data]);
  useEffect(()=>{if("serviceWorker" in navigator&&process.env.NODE_ENV==="production"){navigator.serviceWorker.register("/sw.js").catch(()=>{/* Online use remains available. */});}},[]);
  useEffect(()=>{if(!notice)return;const t=window.setTimeout(()=>setNotice(""),3600);return()=>window.clearTimeout(t);},[notice]);
+ useEffect(()=>{if(typeof BroadcastChannel==="undefined")return;const bus=new BroadcastChannel("lexora-revision");channel.current=bus;let active=true;
+ bus.onmessage=()=>{if(busyRef.current)return;void load().then(next=>{if(active&&!busyRef.current&&next.revision>(current.current?.revision??-1)){current.current=next;setData(next);setStudying(false);setComplete(false);setEditor(null);setBulk(false);setNotice("Workspace updated from another tab");}}).catch(()=>{});};
+ return()=>{active=false;bus.close();channel.current=null;};},[]);
  const mutate:Mutate=async fn=>{
    if(busyRef.current||!current.current)return false;
    busyRef.current=true;setBusy(true);setError("");
-   try{const next=await persist(fn(current.current),current.current.revision,current.current);current.current=next;setData(next);setClock(Date.now());return true;}
+   try{const next=await persist(fn(current.current),current.current.revision,current.current);current.current=next;setData(next);setClock(Date.now());channel.current?.postMessage({revision:next.revision});return true;}
    catch(e){setError(e instanceof Error?e.message:"Could not save. Your previous data is unchanged.");return false;}
    finally{busyRef.current=false;setBusy(false);}
  };
@@ -52,17 +55,17 @@ export default function Workspace(){
  const now=clock, due=dueWords(data,now);
  const start=(mode:Mode,count:number,dueOnly=false,collection="")=>void begin(mode,count,dueOnly,collection);
  return <Suspense fallback={<main className="boot"><div className="brand-mark">L<span>.</span></div><p>Opening workspace…</p></main>}><div className={"shell "+(studying&&data.session?"focus-shell":"")}>
-   <aside className="sidebar">
+   <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a><aside className="sidebar">
     <button className="brand" onClick={()=>navigate("Today")} aria-label="Lexora home"><span className="brand-mark">L<span>.</span></span><span>lexora<span className="brand-dot">.</span><small>THE WORD WORKSPACE</small></span></button>
     <div className="nav-label">WORKSPACE</div>
     <nav aria-label="Main navigation">{NAV.map(item=><button key={item} className={"nav-item "+(page===item?"active":"")} aria-current={page===item?"page":undefined} onClick={()=>navigate(item)}><Glyph name={item}/><span>{item}</span>{item==="Today"&&due.length>0&&<small>{due.length}</small>}</button>)}</nav>
     <div className="sidebar-bottom"><div className="local-dot"/> <div>Personal workspace<small>Stored on this device</small></div></div>
    </aside>
-   <main className="main" id="main-content">
+   <main className="main" id="main-content" tabIndex={-1}>
     <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> {studying?"Study session":page}</span><div className="top-actions"><button className="theme-toggle" aria-label="Switch color theme" aria-pressed={data.settings.theme==="dark"} title="Switch color theme" disabled={busy} onClick={()=>void mutate(s=>({...s,settings:{...s.settings,theme:document.documentElement.dataset.theme==="dark"?"light":"dark"}}))}>{data.settings.theme==="dark"?"☀":"◐"}</button><button className="primary compact" onClick={()=>{setStudying(false);setEditor("new");}}>＋ <span>Add word</span><kbd>Ctrl K</kbd></button></div></header>
     {error&&<div className="alert" role="alert">{error}<button onClick={()=>setError("")} aria-label="Dismiss error">×</button></div>}
     {notice&&<div className="toast" role="status">{notice}</div>}
-    {studying&&data.session?<Study key={data.session.id+":"+data.session.index} session={data.session} word={data.words.find(w=>w.id===data.session!.questions[data.session!.index].wordId)!} strict={data.settings.strict} busy={busy} onRate={(r,a)=>void finishAnswer(data.session!,r,a)} onPause={()=>setStudying(false)} onDraft={(draft,revealed)=>{const active=current.current?.session;if(active&&active.id===data.session?.id&&active.index===data.session?.index)void mutate(s=>({...s,session:s.session?{...s.session,draft,revealed}:null}));}}/>:
+    {studying&&data.session?<Study key={data.session.id+":"+data.session.index} session={data.session} word={data.words.find(w=>w.id===data.session!.questions[data.session!.index].wordId)!} strict={data.settings.strict} pronunciation={data.settings.pronunciation} busy={busy} onRate={(r,a)=>void finishAnswer(data.session!,r,a)} onPause={()=>setStudying(false)} onDraft={(draft,revealed)=>{const active=current.current?.session;if(active&&active.id===data.session?.id&&active.index===data.session?.index)void mutate(s=>({...s,session:s.session?{...s.session,draft,revealed}:null}));}}/>:
     complete?<Panel className="completion"><div className="eyebrow" data-testid="session-complete">SESSION COMPLETE</div><h1>Small steps.<br/>Real progress.</h1><p>Your review history and next review dates are saved.</p><button className="primary" onClick={()=>navigate("Today")}>Back to Today →</button></Panel>:
     page==="Today"?<Today data={data} now={now} due={due} busy={busy} resume={()=>setStudying(true)} start={start} capture={async w=>{const ok=await mutate(s=>saveWord(s,w,uid(),Date.now()));if(ok)setNotice("Word saved");return ok;}} addPack={async()=>{const ok=await mutate(s=>importPack(s,Date.now(),uid));if(ok)setNotice("Academic essentials added");return ok;}} edit={setEditor} library={()=>navigate("Vocabulary")} practice={()=>navigate("Practice")} activity={<Activity data={data}/>}/>:
     page==="Vocabulary"?<Library data={data} initialCollection={collectionFilter} busy={busy} onAdd={()=>setEditor("new")} onBulk={()=>setBulk(true)} onEdit={setEditor} mutate={mutate} notify={setNotice}/>:

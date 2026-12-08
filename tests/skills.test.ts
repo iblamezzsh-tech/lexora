@@ -1,0 +1,8 @@
+import {test} from "node:test";import assert from "node:assert/strict";
+import {blankWord,emptyState,saveWord,withMemberships,memberships,startSession,record,question,gradeAnswer,isTyped} from "../lib/model";
+import {validateBackup} from "../lib/storage";
+const now=1700000000000;
+const sample=()=>saveWord(emptyState(),withMemberships({...blankWord,term:"organise",meaning:"arrange",variants:"organize",family:"organisation (noun); organised (adjective)",example:"They organize meetings."},["IELTS","SAT"]),"w",now);
+test("multiple collections and explicitly accepted variants survive backups",()=>{const s=sample();assert.deepEqual(memberships(validateBackup(s).words[0]),["IELTS","SAT"]);assert.equal(startSession(s,"flashcard",1,now,"s",false,"SAT").session?.questions.length,1);assert.equal(gradeAnswer(question(s.words[0],"spelling")!,"organize",true),true);assert.equal(gradeAnswer(question(s.words[0],"spelling")!,"orgnize",true),false);});
+test("each recall skill has independent FSRS memory",()=>{let s=sample();s=startSession(s,"flashcard",1,now,"f");s=record(s,"f",0,3,"",now,"a");const flash=s.reviews.w.skills?.flashcard;assert.ok(flash?.memory);s=startSession(s,"spelling",1,now+60000,"s");s=record(s,"s",0,1,"orgnise",now+60000,"b");assert.deepEqual(s.reviews.w.skills?.flashcard,flash);assert.ok(s.reviews.w.skills?.spelling?.memory);assert.ok(validateBackup(s).reviews.w.skills?.spelling);});
+test("structured family exercise grades requested grammatical form",()=>{const q=question(sample().words[0],"family")!;assert.ok(isTyped(q));assert.equal(q.expected,"organisation");assert.equal(gradeAnswer(q,"organised",true),false);assert.equal(gradeAnswer(q,"organisation",true),true);});

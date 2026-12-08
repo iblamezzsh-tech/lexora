@@ -80,3 +80,30 @@ test("dictionary selection is editable and keeps the source",async({page})=>{
  await expect(page.getByRole("dialog",{name:"Edit vocabulary"})).toBeVisible();
  await expect(page.locator("textarea[data-field=source]")).toHaveValue(/Free Dictionary API/);
 });
+
+test("collection membership and variants can be edited and persist",async({page})=>{
+ await page.goto("/");
+ await page.getByLabel("English word or phrase",{exact:true}).fill("organise");
+ await page.getByLabel("Translation or meaning",{exact:true}).fill("arrange");
+ await page.getByRole("button",{name:"Save word"}).click();
+ await expect(page.getByRole("status")).toHaveText("Word saved");
+ await page.getByRole("navigation").getByRole("button",{name:"Collections"}).click();
+ await page.getByLabel("New collection").fill("IELTS");
+ await page.getByRole("button",{name:"Create collection"}).click();
+ await expect(page.getByRole("heading",{name:"IELTS",exact:true})).toBeVisible();
+ await page.getByLabel("New collection").fill("SAT");
+ await page.getByRole("button",{name:"Create collection"}).click();
+ await expect(page.getByRole("heading",{name:"SAT",exact:true})).toBeVisible();
+ await page.getByRole("navigation").getByRole("button",{name:"Vocabulary"}).click();
+ await page.getByRole("button",{name:/organise arrange/}).click();
+ await page.getByRole("checkbox",{name:"IELTS",exact:true}).check();
+ await page.getByRole("checkbox",{name:"SAT",exact:true}).check();
+ await page.getByLabel("Accepted word forms",{exact:true}).fill("organize");
+ await page.getByRole("button",{name:"Save changes"}).click();
+ await expect(page.getByRole("dialog")).not.toBeVisible();
+ await page.reload();
+ await page.getByRole("button",{name:/organise arrange/}).click();
+ await expect(page.getByRole("checkbox",{name:"IELTS",exact:true})).toBeChecked();
+ await expect(page.getByRole("checkbox",{name:"SAT",exact:true})).toBeChecked();
+ await expect(page.getByLabel("Accepted word forms",{exact:true})).toHaveValue("organize");
+});

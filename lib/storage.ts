@@ -1,4 +1,4 @@
-import { emptyState, restoreMemory, DEFAULT_SETTINGS, CATEGORIES, blankWord, MODES, type State, type Word, type Review, type Attempt, type Settings, type Session } from "./model";
+import { emptyState, restoreMemory, restoreSkills, memberships, DEFAULT_SETTINGS, CATEGORIES, blankWord, MODES, type State, type Word, type Review, type Attempt, type Settings, type Session } from "./model";
 const DB="lexora", LEGACY="workspace", KEY="state";
 const STORES=["meta","words","reviews","attempts","backups"] as const;
 type Meta=Omit<State,"words"|"reviews"|"attempts"> & {backupDay?:string};
@@ -88,6 +88,9 @@ export function validateBackup(raw:unknown):State {
     if(!object(w)||!str(w.id)||!w.id||["__proto__","constructor","prototype"].includes(w.id)||!timestamp(w.createdAt)||!timestamp(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
     for(const k of Object.keys(blankWord)) if(k!=="favorite"&&k!=="category"&&!bounded(w[k])) throw Error("Invalid vocabulary field: "+k);
     if(typeof w.favorite!=="boolean"||!CATEGORIES.includes(w.category as Word["category"])) throw Error("Invalid word category.");
+    if(w.memoryResetAt!==undefined&&!timestamp(w.memoryResetAt))throw Error("Invalid memory reset timestamp.");
+    if(w.memberships!==undefined&&(!Array.isArray(w.memberships)||w.memberships.length>100||!w.memberships.every(v=>bounded(v,80))))throw Error("Invalid collection membership.");
+    if(w.variants!==undefined&&!bounded(w.variants,1000))throw Error("Invalid spelling variants.");
     return w as unknown as Word;
   });
   if(new Set(words.map(w=>w.id)).size!==words.length) throw Error("Duplicate word identifiers.");
@@ -98,6 +101,7 @@ export function validateBackup(raw:unknown):State {
     if(!object(r)||!timestamp(r.due)||!finite(r.interval)||r.interval>366||!finite(r.repetitions)||!Number.isSafeInteger(r.repetitions)||!finite(r.lapses)||!Number.isSafeInteger(r.lapses)||!["new","learning","review"].includes(r.stage as string)) throw Error("Invalid review state.");
     const memory=r.memory;
     if(memory!==undefined&&(!object(memory)||!finite(memory.stability)||!finite(memory.difficulty)||memory.difficulty>10||!finite(memory.elapsed_days)||!finite(memory.scheduled_days)||!finite(memory.learning_steps)||!finite(memory.reps)||!finite(memory.lapses)||![0,1,2,3].includes(memory.state as number)||(memory.last_review!==undefined&&!timestamp(memory.last_review))))throw Error("Invalid memory state.");
+    if(r.skills!==undefined){if(!object(r.skills))throw Error("Invalid skill memory.");for(const [mode,value] of Object.entries(r.skills)){if(!MODES.slice(0,-1).includes(mode as Attempt["mode"])||!object(value)||!timestamp(value.due)||!finite(value.interval)||value.interval>366||!finite(value.repetitions)||!finite(value.lapses)||!["new","learning","review"].includes(value.stage as string))throw Error("Invalid skill review.");const mem=value.memory;if(mem!==undefined&&(!object(mem)||!finite(mem.stability)||!finite(mem.difficulty)||mem.difficulty>10||!finite(mem.elapsed_days)||!finite(mem.scheduled_days)||!finite(mem.learning_steps)||!finite(mem.reps)||!finite(mem.lapses)||![0,1,2,3].includes(mem.state as number)||(mem.last_review!==undefined&&!timestamp(mem.last_review))))throw Error("Invalid skill memory parameters.");}}
     reviews[w.id]=r as unknown as Review;
   }
   const attempts:Attempt[]=raw.attempts.map(a=>{
@@ -107,13 +111,13 @@ export function validateBackup(raw:unknown):State {
   if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(str)) throw Error("Invalid history or collections.");
   const history=new Map<string,Attempt[]>();
   for(const a of attempts){const list=history.get(a.wordId)??[];list.push(a);history.set(a.wordId,list);}
-  for(const w of words)reviews[w.id]=restoreMemory(reviews[w.id],(history.get(w.id)??[]).filter(a=>a.at>=w.createdAt));
+  for(const w of words){const entries=(history.get(w.id)??[]).filter(a=>a.at>=(w.memoryResetAt??w.createdAt));reviews[w.id]=restoreSkills(restoreMemory(reviews[w.id],entries),entries);}
   const s=raw.settings;
-  const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true};
+  const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true,pronunciation:s.pronunciation==="en-GB"?"en-GB":"en-US"};
   let session:Session|null=null;
   const z=raw.session;
   if(object(z)&&str(z.id)&&MODES.includes(z.mode as Session["mode"])&&timestamp(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&bounded(q.prompt,5000)&&bounded(q.expected,4000)&&Array.isArray(q.options)&&q.options.every(str))) session={...z,draft:bounded(z.draft)?z.draft:"",revealed:z.revealed===true} as unknown as Session;
-  return {version:1,revision:finite(raw.revision)?raw.revision:0,words,reviews,attempts,collections:[...new Set(raw.collections)],settings,session};
+  return {version:1,revision:finite(raw.revision)?raw.revision:0,words,reviews,attempts,collections:[...new Set([...raw.collections,...words.flatMap(memberships)])],settings,session};
 }
 export function parseDelimited(input:string):[string,string][] {
   const text=input.replace(/^\uFEFF/,"").trim();if(!text)return [];

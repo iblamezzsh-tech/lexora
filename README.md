@@ -20,7 +20,7 @@ Open http://localhost:3000. Run the checks with:
 
 The Next.js static export is generated into out/. Import this repository into Vercel using the Next.js preset, or serve out/ over HTTPS on a static host. No secrets or environment variables are required. The service worker is registered only in production.
 
-## Implemented in v0.3
+## Implemented in v0.4
 
 - Redesigned editorial Today workspace, inline capture, curated 20-word Academic essentials pack with optional suggestions, goal ring and focused study layout.
 - Six connected workspace sections, responsive light/dark/system themes.
@@ -44,3 +44,8 @@ No account, backend or external dictionary is required. Vocabulary and history l
 ## Known limitations and next steps
 
 Optional English dictionary lookup uses Free Dictionary API and sends only the chosen term on explicit request; results are editable and attributed. No automatic translation, AI writing feedback, cloud sync, external pronunciation provider, or cross-device account yet. Paraphrases and word families use user-curated content and self-assessment; context exercises require an exact word in a saved example. Mixed practice prioritizes recorded weaknesses; it does not infer language proficiency. CSV exports the two required fields only; use JSON for full fidelity. Session time estimates are approximate. Pronunciation and installation availability depend on the browser. Desktop and mobile Chromium end-to-end smoke tests are included; offline shell behavior, real-device usability, accessibility and other browsers still require verification. Dependencies are locked with package-lock.json and CI uses npm ci. The build generates a content-versioned offline cache manifest. No IELTS score guarantee is implied.
+
+### Skill-aware learning
+Separate FSRS state per recall mode, explicit spelling alternatives, structured word-family questions and multiple collection memberships are backward compatible with older backups. The aggregate due queue remains unchanged. Pronunciation uses the selected browser voice language; it is not an external audio service.
+
+Writing activation now offers transparent local surface checks (saved target form, length and punctuation). It does not provide AI or grammar scoring. Multiple tabs broadcast committed revisions; concurrent writes still use optimistic revision checks.
