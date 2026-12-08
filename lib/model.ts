@@ -116,7 +116,7 @@ export function startSession(s:State,mode:Mode,count:number,now:number,id:string
     const key=a.wordId+":"+a.mode;const v=stats.get(key)??{tries:0,weight:0,misses:0,last:0};const weight=Math.exp(-Math.max(0,now-a.at)/(30*DAY));v.tries++;v.weight+=weight;if(!a.correct)v.misses+=weight;v.last=Math.max(v.last,a.at);stats.set(key,v);}
   const score=(wordId:string,m:ExerciseMode)=>{const v=stats.get(wordId+":"+m),skill=s.reviews[wordId]?.skills?.[m];const urgency=skill?Math.max(0,Math.min(0.6,(now-skill.due)/DAY*0.15+0.25)):0.3;return (v?(v.misses+1)/(v.weight+3):0.4)+urgency;};
   const skillDue=(w:Word)=>mode==="mixed"?Math.min(s.reviews[w.id].due,...Object.values(s.reviews[w.id].skills??{}).map(r=>r.due)):s.reviews[w.id].skills?.[mode]?.due??s.reviews[w.id].due;
-  const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>Number(skillDue(b)<=now)-Number(skillDue(a)<=now)||skillDue(a)-skillDue(b)||s.reviews[b.id].lapses-s.reviews[a.id].lapses)).filter(w=>inCollection(w,collection));
+  const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>Number(skillDue(b)<=now)-Number(skillDue(a)<=now)||((mode!=="mixed"&&mode!=="writing")?score(b.id,mode)-score(a.id,mode):0)||skillDue(a)-skillDue(b)||s.reviews[b.id].lapses-s.reviews[a.id].lapses)).filter(w=>inCollection(w,collection));
   const questions:Question[]=[];
   for(const w of pool) {
     let q:Question|null;

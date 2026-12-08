@@ -62,3 +62,6 @@ Local recovery can restore a valid snapshot directly from Settings; a new recove
 
 ### v0.6 curriculum and recovery
 Recognition unlocks reverse recall and spelling; successful production unlocks eligible context, paraphrase and family exercises. Recent errors are weighted more heavily. Target retention is configurable for future reviews. Every write is validated; the boot error screen supports restoring a valid local snapshot or importing an external backup while retaining damaged records. Offline updates retain two prior asset-cache generations and can serve old hashed chunks.
+
+### Exam Studio and insights
+Five optional original study collections include 40 entries and 16 original multiple-choice reading/context exercises. Progress distinguishes first attempts from retries and objective checks from self-assessment. Spelling patterns are deterministic, not AI assessment. Vercel deployment includes security headers and CI runs a separate production dependency audit.
