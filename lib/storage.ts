@@ -51,9 +51,9 @@ export async function persist(state:State,expected:number,previous?:State):Promi
      const commit=(revision:number)=>{
        if(revision!==expected){reason=Error("Another tab changed your data. Reload before continuing.");tx.abort();return;}
        try{
-         const day=new Date().toISOString().slice(0,10), backupDay=old?.backupDay;
+         const day=new Date().toISOString().slice(0,10), backupDay=old?.backupDay,nextWordIds=new Set(next.words.map(w=>w.id));
          if(previous&&previous.words.length&&backupDay!==day)tx.objectStore("backups").put(previous,"daily");
-         if(previous&&(state.words.length<previous.words.length||state.attempts.length<previous.attempts.length))tx.objectStore("backups").put(previous,"before-destructive");
+         if(previous&&(previous.words.some(w=>!nextWordIds.has(w.id))||previous.attempts.length>state.attempts.length))tx.objectStore("backups").put(previous,"before-destructive");
          meta.put({...split(next),backupDay:previous?.words.length?day:backupDay},KEY);
          const words=tx.objectStore("words"),reviews=tx.objectStore("reviews"),attempts=tx.objectStore("attempts");
          if(!previous||!old){words.clear();reviews.clear();attempts.clear();}
@@ -75,7 +75,7 @@ export async function recoveryExport():Promise<unknown>{
  const values=await Promise.all([...STORES,LEGACY].map(name=>request(tx.objectStore(name).getAll())));
  return Object.fromEntries([...STORES,LEGACY].map((name,i)=>[name,values[i]]));}finally{db.close();}
 }
-export async function localBackup():Promise<State|null>{const db=await open();try{const tx=db.transaction("backups","readonly");const store=tx.objectStore("backups");const candidates=await Promise.all([request(store.get("daily")),request(store.get("pre-migration")),request(store.get("before-destructive"))]);const valid=candidates.filter(Boolean).map(v=>validateBackup(v)).sort((a,b)=>b.revision-a.revision);return valid[0]??null;}finally{db.close();}}
+export async function localBackup():Promise<State|null>{const db=await open();try{const tx=db.transaction("backups","readonly");const store=tx.objectStore("backups");const candidates=await Promise.all([request(store.get("daily")),request(store.get("pre-migration")),request(store.get("before-destructive"))]);const valid=candidates.flatMap(v=>{if(!v)return [];try{return [validateBackup(v)];}catch{return [];}}).sort((a,b)=>b.revision-a.revision);return valid[0]??null;}finally{db.close();}}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 const timestamp=(v:unknown):v is number=>finite(v)&&v<=8640000000000000;
@@ -106,6 +106,8 @@ export function validateBackup(raw:unknown):State {
   }
   const attempts:Attempt[]=raw.attempts.map(a=>{
     if(!object(a)||!str(a.id)||!str(a.wordId)||!timestamp(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!bounded(a.answer)||!bounded(a.expected,4000)) throw Error("Invalid review history.");
+    if(a.sessionId!==undefined&&!bounded(a.sessionId,180))throw Error("Invalid session identifier.");
+    if(a.activeMs!==undefined&&(!finite(a.activeMs)||a.activeMs>3600000))throw Error("Invalid active study time.");
     return a as unknown as Attempt;
   });
   if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(c=>bounded(c,2000))) throw Error("Invalid history or collections.");

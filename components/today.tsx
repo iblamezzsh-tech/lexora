@@ -1,6 +1,6 @@
 "use client";
 import {useState, type FormEvent, type ReactNode} from "react";
-import {blankWord,dayKey,streak,normalize,type State,type Word,type WordContent,type Mode} from "../lib/model";
+import {blankWord,dayKey,streak,normalize,nextDue,type State,type Word,type WordContent,type Mode} from "../lib/model";
 import {ACADEMIC_PACK,packSuggestion} from "../lib/starter";
 import DictionaryLookup from "./dictionary-lookup";
 import type {DictionarySense} from "../lib/dictionary";
@@ -11,13 +11,13 @@ export default function Today({data,now,due,busy,resume,start,capture,addPack,ed
  const [external,setExternal]=useState<DictionarySense|null>(null);
  const attempts=data.attempts.filter(a=>dayKey(a.at)===dayKey(now));
  const done=new Set(attempts.map(a=>a.wordId)).size, goal=data.settings.goal;
- const held=data.words.filter(w=>data.reviews[w.id].due<=now).length-due.length;
+ const held=data.words.filter(w=>nextDue(data.reviews[w.id])<=now).length-due.length;
  const active=!!data.session, newCount=due.filter(w=>data.reviews[w.id].stage==="new").length;
  const difficult=data.words.filter(w=>data.reviews[w.id].lapses>0).sort((a,b)=>data.reviews[b.id].lapses-data.reviews[a.id].lapses).slice(0,4);
  const recent=[...data.words].sort((a,b)=>b.createdAt-a.createdAt).slice(0,5);
  const packRemaining=ACADEMIC_PACK.filter(w=>!data.words.some(x=>normalize(x.term)===normalize(w.term))).length;
  async function submit(e:FormEvent){e.preventDefault();if(await capture({...blankWord,...(enriched&&hint?hint:{}),...(external??{}),term,meaning})){setTerm("");setMeaning("");setEnriched(false);setExternal(null);}}
- const launch=()=>active?resume():data.words.length?start(due.length?"flashcard":"mixed",length,!!due.length):document.getElementById("quick-capture")?.focus();
+ const launch=()=>active?resume():data.words.length?start("mixed",length,!!due.length):document.getElementById("quick-capture")?.focus();
  return <div className="today-page">
  <div className="today-intro"><div><div className="eyebrow"><i className="status-dot"/> {new Intl.DateTimeFormat("en",{weekday:"long",month:"long",day:"numeric"}).format(now)}</div><h1>Make words <em>yours.</em></h1><p>Capture. Recall. Retain. A little better every day.</p></div><div className="day-streak"><span aria-hidden="true">✳</span><div><strong>{streak(data.attempts,now)} day streak</strong><small>Keep showing up.</small></div></div></div>
  <div className="today-grid">

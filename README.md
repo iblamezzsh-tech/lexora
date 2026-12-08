@@ -20,7 +20,7 @@ Open http://localhost:3000. Run the checks with:
 
 The Next.js static export is generated into out/. Import this repository into Vercel using the Next.js preset, or serve out/ over HTTPS on a static host. No secrets or environment variables are required. The service worker is registered only in production.
 
-## Implemented in v0.4
+## Implemented in v0.5
 
 - Redesigned editorial Today workspace, inline capture, curated 20-word Academic essentials pack with optional suggestions, goal ring and focused study layout.
 - Six connected workspace sections, responsive light/dark/system themes.
@@ -52,3 +52,8 @@ Writing activation now offers transparent local surface checks (saved target for
 
 ### Quality checks
 The CI suite includes targeted axe-core accessibility rules, desktop and mobile Chromium end-to-end tests, and basic capture/persistence smoke tests in Firefox and WebKit. These checks are not a full WCAG or real-device certification. Timed sessions stop after the answer crossing the selected time budget; short queues may finish early. Existing data remains local.
+
+Scheduled mixed review now considers both aggregate and individual skill due dates. New words begin with recognition; timed attempts retain session identity and active study time for review summaries. Changing context or grammatical content invalidates the affected skill memory.
+
+### Release updates
+Daily review selects overdue skills as well as recognition, and review summaries retain session IDs and active time. Offline releases install in the background and wait for the user to activate an update outside a study session. Older cached assets are retained for one generation. Browser-cleared data still requires an external backup. No AI grading or cloud service is implied.
