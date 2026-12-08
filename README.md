@@ -49,3 +49,6 @@ Optional English dictionary lookup uses Free Dictionary API and sends only the c
 Separate FSRS state per recall mode, explicit spelling alternatives, structured word-family questions and multiple collection memberships are backward compatible with older backups. The aggregate due queue remains unchanged. Pronunciation uses the selected browser voice language; it is not an external audio service.
 
 Writing activation now offers transparent local surface checks (saved target form, length and punctuation). It does not provide AI or grammar scoring. Multiple tabs broadcast committed revisions; concurrent writes still use optimistic revision checks.
+
+### Quality checks
+The CI suite includes targeted axe-core accessibility rules, desktop and mobile Chromium end-to-end tests, and basic capture/persistence smoke tests in Firefox and WebKit. These checks are not a full WCAG or real-device certification. Timed sessions stop after the answer crossing the selected time budget; short queues may finish early. Existing data remains local.

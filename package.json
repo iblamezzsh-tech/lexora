@@ -28,7 +28,8 @@
     "eslint-config-next": "^16.0.10",
     "@playwright/test": "^1.56.1",
     "serve": "^14.2.4",
-    "fake-indexeddb": "6.2.4"
+    "fake-indexeddb": "6.2.4",
+    "axe-core": "4.14.1"
   },
   "engines": {
     "node": ">=22"
