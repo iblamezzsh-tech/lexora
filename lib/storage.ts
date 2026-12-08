@@ -1,36 +1,91 @@
-import { emptyState, DEFAULT_SETTINGS, CATEGORIES, blankWord, MODES, type State, type Word, type Review, type Attempt, type Settings, type Session } from "./model";
-const DB="lexora", STORE="workspace", KEY="state";
+import { emptyState, restoreMemory, DEFAULT_SETTINGS, CATEGORIES, blankWord, MODES, type State, type Word, type Review, type Attempt, type Settings, type Session } from "./model";
+const DB="lexora", LEGACY="workspace", KEY="state";
+const STORES=["meta","words","reviews","attempts","backups"] as const;
+type Meta=Omit<State,"words"|"reviews"|"attempts"> & {backupDay?:string};
+function split(state:State):Meta {const {words,reviews,attempts,...meta}=state;void words;void reviews;void attempts;return meta;}
+const request=<T>(req:IDBRequest<T>):Promise<T>=>new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
 const open=():Promise<IDBDatabase>=>new Promise((resolve,reject)=>{
-  const request=indexedDB.open(DB,1);
-  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);};
-  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(Error("Close other Lexora tabs and try again."));
+ const req=indexedDB.open(DB,2);
+ req.onupgradeneeded=()=>{
+   const db=req.result,tx=req.transaction!;
+   if(!db.objectStoreNames.contains(LEGACY))db.createObjectStore(LEGACY);
+   for(const name of STORES)if(!db.objectStoreNames.contains(name)){const store=db.createObjectStore(name);if(name==="attempts")store.createIndex("wordId","wordId");if(name==="words")store.createIndex("term","term");if(name==="reviews")store.createIndex("due","due");}
+   const old=tx.objectStore(LEGACY).get(KEY);
+   old.onsuccess=()=>{const raw=old.result as State|undefined;if(!raw)return;
+     let state:State;try{state=validateBackup(raw);}catch{return;}
+     tx.objectStore("meta").put(split(state),KEY);
+     for(const w of state.words)tx.objectStore("words").put(w,w.id);
+     for(const [id,r] of Object.entries(state.reviews))tx.objectStore("reviews").put(r,id);
+     for(const a of state.attempts)tx.objectStore("attempts").put(a,a.id);
+     tx.objectStore("backups").put(raw,"pre-migration");
+   };
+ };
+ req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>db.close();resolve(db);};
+ req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error("Close other Lexora tabs to finish the database update."));
 });
-export async function load():Promise<State> {
-  const db=await open();
-  try {return await new Promise<State>((resolve,reject)=>{
-    const req=db.transaction(STORE,"readonly").objectStore(STORE).get(KEY);
-    req.onsuccess=()=>{try{resolve(req.result===undefined?emptyState():validateBackup(req.result));}catch(e){reject(e);}};
-    req.onerror=()=>reject(req.error);
-  });} finally {db.close();}
+export async function load():Promise<State>{
+ const db=await open();
+ try{
+   const tx=db.transaction([...STORES,LEGACY],"readonly");
+   const [meta,words,reviewKeys,reviewValues,attempts,legacy]=await Promise.all([
+     request(tx.objectStore("meta").get(KEY)) as Promise<Meta|undefined>,
+     request(tx.objectStore("words").getAll()) as Promise<Word[]>,
+     request(tx.objectStore("reviews").getAllKeys()),
+     request(tx.objectStore("reviews").getAll()),
+     request(tx.objectStore("attempts").getAll()) as Promise<Attempt[]>,
+     request(tx.objectStore(LEGACY).get(KEY))
+   ]);
+   if(!meta)return legacy?validateBackup(legacy):emptyState();
+   const reviews=Object.fromEntries(reviewKeys.map((id,i)=>[String(id),reviewValues[i]]));
+   return validateBackup({...meta,words:words.sort((a,b)=>b.createdAt-a.createdAt),reviews,attempts:attempts.sort((a,b)=>a.at-b.at)});
+ }finally{db.close();}
 }
-export async function persist(state:State,expected:number):Promise<State> {
-  const db=await open(); const next={...state,revision:expected+1};
-  try {return await new Promise<State>((resolve,reject)=>{
-    const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
-    const req=store.get(KEY);let reason:Error|undefined;
-    req.onsuccess=()=>{if((req.result?.revision??0)!==expected){reason=Error("Another tab changed your data. Reload before continuing.");tx.abort();return;}store.put(next,KEY);};
-    tx.oncomplete=()=>resolve(next);tx.onerror=()=>reject(reason??tx.error);tx.onabort=()=>reject(reason??tx.error??Error("Save aborted."));
-  });} finally {db.close();}
+export async function persist(state:State,expected:number,previous?:State):Promise<State>{
+ const db=await open(),next={...state,revision:expected+1};
+ try{return await new Promise<State>((resolve,reject)=>{
+   const tx=db.transaction([...STORES,LEGACY],"readwrite"),meta=tx.objectStore("meta");
+   let reason:Error|undefined;
+   const guard=meta.get(KEY);
+   guard.onsuccess=()=>{
+     const old=guard.result as Meta|undefined;
+     const commit=(revision:number)=>{
+       if(revision!==expected){reason=Error("Another tab changed your data. Reload before continuing.");tx.abort();return;}
+       try{
+         const day=new Date().toISOString().slice(0,10), backupDay=old?.backupDay;
+         if(previous&&backupDay!==day)tx.objectStore("backups").put(previous,"daily");
+         meta.put({...split(next),backupDay:day},KEY);
+         const words=tx.objectStore("words"),reviews=tx.objectStore("reviews"),attempts=tx.objectStore("attempts");
+         if(!previous||!old){words.clear();reviews.clear();attempts.clear();}
+         const oldWords=new Map(previous?.words.map(w=>[w.id,w]));
+         const oldAttempts=new Map(previous?.attempts.map(a=>[a.id,a]));
+         const newIds=new Set(next.words.map(w=>w.id)),newAttempts=new Set(next.attempts.map(a=>a.id));
+         if(previous&&old){for(const w of previous.words)if(!newIds.has(w.id)){words.delete(w.id);reviews.delete(w.id);}for(const a of previous.attempts)if(!newAttempts.has(a.id))attempts.delete(a.id);}
+         for(const w of next.words){if(!old||!previous||oldWords.get(w.id)!==w)words.put(w,w.id);if(!old||!previous||previous.reviews[w.id]!==next.reviews[w.id])reviews.put(next.reviews[w.id],w.id);}
+         for(const a of next.attempts)if(!old||!previous||oldAttempts.get(a.id)!==a)attempts.put(a,a.id);
+       }catch(e){reason=e instanceof Error?e:Error("Could not write vocabulary.");tx.abort();}
+     };
+     if(old)commit(old.revision);else{const legacy=tx.objectStore(LEGACY).get(KEY);legacy.onsuccess=()=>commit(legacy.result?.revision??0);}
+   };
+   tx.oncomplete=()=>resolve(next);tx.onerror=()=>reject(reason??tx.error);tx.onabort=()=>reject(reason??tx.error??Error("Save aborted."));
+ });}finally{db.close();}
 }
+export async function recoveryExport():Promise<unknown>{
+ const db=await open();try{const tx=db.transaction([...STORES,LEGACY],"readonly");
+ const values=await Promise.all([...STORES,LEGACY].map(name=>request(tx.objectStore(name).getAll())));
+ return Object.fromEntries([...STORES,LEGACY].map((name,i)=>[name,values[i]]));}finally{db.close();}
+}
+export async function localBackup():Promise<State|null>{const db=await open();try{const tx=db.transaction("backups","readonly");const store=tx.objectStore("backups");const [daily,legacy]=await Promise.all([request(store.get("daily")),request(store.get("pre-migration"))]);return daily||legacy?validateBackup(daily??legacy):null;}finally{db.close();}}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+const timestamp=(v:unknown):v is number=>finite(v)&&v<=8640000000000000;
+const bounded=(v:unknown,max=2000):v is string=>typeof v==="string"&&v.length<=max;
 const str=(v:unknown):v is string=>typeof v==="string";
 const rating=(v:unknown)=>[1,2,3,4].includes(v as number);
 export function validateBackup(raw:unknown):State {
   if(!object(raw)||raw.version!==1||!Array.isArray(raw.words)||!object(raw.reviews)||!Array.isArray(raw.attempts)||!Array.isArray(raw.collections)||!object(raw.settings)) throw Error("Unsupported or invalid Lexora backup.");
   const words:Word[]=raw.words.map(w=>{
-    if(!object(w)||!str(w.id)||!w.id||["__proto__","constructor","prototype"].includes(w.id)||!finite(w.createdAt)||!finite(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
-    for(const k of Object.keys(blankWord)) if(k!=="favorite"&&k!=="category"&&!str(w[k])) throw Error("Invalid vocabulary field: "+k);
+    if(!object(w)||!str(w.id)||!w.id||["__proto__","constructor","prototype"].includes(w.id)||!timestamp(w.createdAt)||!timestamp(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
+    for(const k of Object.keys(blankWord)) if(k!=="favorite"&&k!=="category"&&!bounded(w[k])) throw Error("Invalid vocabulary field: "+k);
     if(typeof w.favorite!=="boolean"||!CATEGORIES.includes(w.category as Word["category"])) throw Error("Invalid word category.");
     return w as unknown as Word;
   });
@@ -39,32 +94,40 @@ export function validateBackup(raw:unknown):State {
   for(const w of words) {
     if(!Object.hasOwn(raw.reviews,w.id)) throw Error("Missing review state.");
     const r=raw.reviews[w.id];
-    if(!object(r)||!finite(r.due)||!finite(r.interval)||!finite(r.repetitions)||!finite(r.lapses)||!["new","learning","review"].includes(r.stage as string)) throw Error("Invalid review state.");
+    if(!object(r)||!timestamp(r.due)||!finite(r.interval)||r.interval>366||!finite(r.repetitions)||!Number.isSafeInteger(r.repetitions)||!finite(r.lapses)||!Number.isSafeInteger(r.lapses)||!["new","learning","review"].includes(r.stage as string)) throw Error("Invalid review state.");
+    const memory=r.memory;
+    if(memory!==undefined&&(!object(memory)||!finite(memory.stability)||!finite(memory.difficulty)||memory.difficulty>10||!finite(memory.elapsed_days)||!finite(memory.scheduled_days)||!finite(memory.learning_steps)||!finite(memory.reps)||!finite(memory.lapses)||![0,1,2,3].includes(memory.state as number)||(memory.last_review!==undefined&&!timestamp(memory.last_review))))throw Error("Invalid memory state.");
     reviews[w.id]=r as unknown as Review;
   }
   const attempts:Attempt[]=raw.attempts.map(a=>{
-    if(!object(a)||!str(a.id)||!str(a.wordId)||!finite(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!str(a.answer)||!str(a.expected)) throw Error("Invalid review history.");
+    if(!object(a)||!str(a.id)||!str(a.wordId)||!timestamp(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!bounded(a.answer)||!bounded(a.expected,4000)) throw Error("Invalid review history.");
     return a as unknown as Attempt;
   });
   if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(str)) throw Error("Invalid history or collections.");
+  const history=new Map<string,Attempt[]>();
+  for(const a of attempts){const list=history.get(a.wordId)??[];list.push(a);history.set(a.wordId,list);}
+  for(const w of words)reviews[w.id]=restoreMemory(reviews[w.id],(history.get(w.id)??[]).filter(a=>a.at>=w.createdAt));
   const s=raw.settings;
   const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true};
   let session:Session|null=null;
   const z=raw.session;
-  if(object(z)&&str(z.id)&&MODES.includes(z.mode as Session["mode"])&&finite(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&str(q.prompt)&&str(q.expected)&&Array.isArray(q.options)&&q.options.every(str))) session=z as unknown as Session;
+  if(object(z)&&str(z.id)&&MODES.includes(z.mode as Session["mode"])&&timestamp(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&bounded(q.prompt,5000)&&bounded(q.expected,4000)&&Array.isArray(q.options)&&q.options.every(str))) session={...z,draft:bounded(z.draft)?z.draft:"",revealed:z.revealed===true} as unknown as Session;
   return {version:1,revision:finite(raw.revision)?raw.revision:0,words,reviews,attempts,collections:[...new Set(raw.collections)],settings,session};
 }
 export function parseDelimited(input:string):[string,string][] {
   const text=input.replace(/^\uFEFF/,"").trim();if(!text)return [];
-  if(!text.includes("\t")&&!text.includes(",")&&text.includes(" — ")) return text.split(/\r?\n/).map(line=>{const i=line.indexOf(" — ");if(i<0)throw Error("Use word — meaning on each line.");return [line.slice(0,i).trim(),line.slice(i+3).trim()];});
+  if(!text.includes("\t")&&text.split(/\r?\n/).every(line=>line.includes(" — "))) return text.split(/\r?\n/).map(line=>{const i=line.indexOf(" — ");if(i<0)throw Error("Use word — meaning on each line.");return [line.slice(0,i).trim(),line.slice(i+3).trim()];});
   const delimiter=text.includes("\t")?"\t":",";
   const rows:string[][]=[];let row:string[]=[],cell="",quoted=false;
   for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(!quoted&&c===delimiter){row.push(cell);cell="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&text[i+1]==="\n")i++;row.push(cell);rows.push(row);row=[];cell="";}else cell+=c;}
   if(quoted)throw Error("Unclosed quote in import.");
   row.push(cell);rows.push(row);
-  if(["word","term","english"].includes(rows[0][0].trim().toLowerCase()))rows.shift();
+  if(rows[0].length===2&&["word","term","english"].includes(rows[0][0].trim().toLowerCase())&&["meaning","translation","definition"].includes(rows[0][1].trim().toLowerCase()))rows.shift();
   return rows.filter(r=>r.some(c=>c.trim())).map(r=>{if(r.length!==2||!r[0].trim()||!r[1].trim())throw Error("Each row needs exactly two nonempty fields.");return [r[0].trim(),r[1].trim()];});
 }
 export function exportFile(name:string,content:string,type:string) {
   const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+
+/** Protect exported cells from formula execution by spreadsheet software. JSON backups retain exact text. */
+export function csvCell(value:string):string {const safe=/^[\s\u0000-\u001f]*[=+@-]/.test(value)?"'"+value:value;return '"'+safe.replace(/"/g,'""')+'"';}

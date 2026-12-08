@@ -19,3 +19,6 @@ body{font-family:Arial,Helvetica,sans-serif;letter-spacing:-.012em}
 @media(prefers-reduced-motion:reduce){.today-page{animation:none}}
 
 .session-lengths{display:flex;gap:5px;margin:-7px 0 14px}.session-lengths button{border:1px solid #c2b8d74d;border-radius:30px;color:#e3deee;padding:4px 10px;font-size:11px;min-height:32px}.session-lengths button[aria-pressed=true]{background:#d9c9f2;color:#282137;border-color:#d9c9f2;font-weight:700}.session-lengths button:focus-visible{outline-color:#fff}.ritual{min-height:310px}.ritual-art{pointer-events:none}@media(max-width:760px){.ritual{min-height:272px}}
+
+/* v0.3: accessibility and learning ergonomics */
+.backup-actions{margin-top:12px}.nav-item{font-size:14px}.focus-shell .flash-card{min-height:360px}.focus-shell .answer-form textarea{font-size:20px;letter-spacing:.01em}.focus-shell .answer{animation:reveal .22s ease both}.journal-row:focus-visible,.mode-card:focus-visible{outline-offset:3px}.spelling span{overflow-wrap:anywhere}.dialog{overscroll-behavior:contain}.alert{overflow-wrap:anywhere}@media(max-width:760px){.nav-item{font-size:11px;min-height:51px;letter-spacing:-.04em}.focus-shell .flash-card{min-height:310px}.topbar{gap:8px}.rating-grid .rating{min-height:84px}}@media(max-width:370px){.nav-item{font-size:10px}}

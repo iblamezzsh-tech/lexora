@@ -13,7 +13,7 @@ test("capture, persist, recall, and resume",async({page})=>{
  await page.getByRole("button",{name:"Reveal answer"}).click();
  await expect(page.getByRole("heading",{name:"assign resources"})).toBeVisible();
  await page.getByRole("button",{name:/3 Good/}).click();
- await expect(page.getByRole("heading",{name:"Small steps.Real progress."})).toBeVisible();
+ await expect(page.getByTestId("session-complete")).toBeVisible();
  await page.getByRole("button",{name:"Back to Today"}).click();
  await expect(page.getByText("Daily goal",{exact:false}).first()).toBeVisible();
 });
@@ -26,9 +26,11 @@ test("starter pack, filtering, theme persistence and responsive width",async({pa
  await page.getByRole("navigation").getByRole("button",{name:"Vocabulary"}).click();
  await page.getByRole("textbox",{name:"Search vocabulary"}).fill("mitigate");
  await expect(page.getByText("1 results")).toBeVisible();
+ const previous=await page.locator("html").getAttribute("data-theme");
+ const theme=previous==="dark"?"light":"dark";
  await page.getByRole("button",{name:"Switch color theme"}).click();
- const theme=await page.locator("html").getAttribute("data-theme");
+ await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
  await page.reload();
- await expect(page.locator("html")).toHaveAttribute("data-theme",theme!);
+ await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

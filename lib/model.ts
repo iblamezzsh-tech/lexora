@@ -1,3 +1,4 @@
+import { fsrs, createEmptyCard, Rating as FsrsRating, State as FsrsState, type Card } from "ts-fsrs";
 export const MODES = ["flashcard","reverse","spelling","paraphrase","context","family","writing","mixed"] as const;
 export type Mode = typeof MODES[number];
 export type ExerciseMode = Exclude<Mode,"mixed">;
@@ -12,10 +13,11 @@ export interface WordContent {
   collection:string; category:Category; favorite:boolean;
 }
 export interface Word extends WordContent { id:string; createdAt:number; updatedAt:number }
-export interface Review { due:number; interval:number; repetitions:number; lapses:number; stage:"new"|"learning"|"review" }
+export interface Review { due:number; interval:number; repetitions:number; lapses:number; stage:"new"|"learning"|"review"; memory?: Memory }
+export interface Memory { stability:number; difficulty:number; elapsed_days:number; scheduled_days:number; learning_steps:number; reps:number; lapses:number; state:0|1|2|3; last_review?:number }
 export interface Attempt { id:string; wordId:string; at:number; mode:ExerciseMode; rating:Rating; correct:boolean; answer:string; expected:string; selfAssessed:boolean; }
 export interface Question { wordId:string; mode:ExerciseMode; prompt:string; expected:string; options:string[] }
-export interface Session { id:string; mode:Mode; questions:Question[]; index:number; startedAt:number }
+export interface Session { id:string; mode:Mode; questions:Question[]; index:number; startedAt:number; draft?:string; revealed?:boolean }
 export interface Settings { theme:Theme; goal:number; newLimit:number; strict:boolean }
 export interface State { version:1; revision:number; words:Word[]; reviews:Record<string,Review>; attempts:Attempt[]; collections:string[]; settings:Settings; session:Session|null }
 export const blankWord:WordContent = {term:"",meaning:"",definition:"",uzbek:"",russian:"",pos:"",ipa:"",example:"",synonyms:"",antonyms:"",collocations:"",family:"",source:"",notes:"",collection:"",category:"General English",favorite:false};
@@ -25,16 +27,22 @@ export const DAY = 86400000;
 export const normalize = (s:string) => s.normalize("NFKC").trim().toLocaleLowerCase("en-US").replace(/\s+/g," ");
 export const dayKey = (t:number) => { const d=new Date(t); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
 export function newReview(now:number):Review { return {due:now,interval:0,repetitions:0,lapses:0,stage:"new"}; }
-export function schedule(previous:Review, rating:Rating, now:number):Review {
-  const lapses=previous.lapses+(rating===1?1:0);
-  const repetitions=rating===1?0:previous.repetitions+1;
-  let interval:number;
-  if(rating===1) interval=10/1440;
-  else if(rating===2) interval=previous.stage==="review"?Math.max(1,previous.interval*1.2):1/24;
-  else if(rating===3) interval=previous.stage==="review"?Math.max(3,previous.interval*2):1;
-  else interval=previous.stage==="review"?Math.max(4,previous.interval*2.7):4;
-  interval=Math.min(365,interval);
-  return {due:now+Math.round(interval*DAY),interval,repetitions,lapses,stage:interval>=1?"review":"learning"};
+const scheduler=fsrs({request_retention:0.9,maximum_interval:365,enable_fuzz:false});
+export function schedule(previous:Review,rating:Rating,now:number):Review {
+  const card:Card=previous.memory?{...previous.memory,due:new Date(previous.due),last_review:previous.memory.last_review===undefined?undefined:new Date(previous.memory.last_review)}:createEmptyCard(new Date(now));
+  const grade=[FsrsRating.Again,FsrsRating.Hard,FsrsRating.Good,FsrsRating.Easy][rating-1] as 1|2|3|4;
+  const next=scheduler.next(card,new Date(Math.max(now,previous.memory?.last_review??0)),grade).card;
+  const {due,last_review,...memory}=next;
+  return {due:due.getTime(),interval:Math.max(0,(due.getTime()-now)/DAY),repetitions:rating===1?0:previous.repetitions+1,lapses:previous.lapses+(rating===1?1:0),stage:next.state===FsrsState.Review?"review":"learning",memory:{...memory,last_review:last_review?.getTime()}};
+}
+export function restoreMemory(review:Review,attempts:Attempt[]):Review {
+  if(review.memory||!attempts.length)return review;
+  const eligible=attempts.filter(a=>a.mode!=="writing").sort((a,b)=>a.at-b.at);
+  if(!eligible.length)return review;
+  let reconstructed=newReview(eligible[0].at);
+  for(const attempt of eligible) reconstructed=schedule(reconstructed,attempt.correct?attempt.rating:1,attempt.at);
+  // Preserve the user's existing due date and counts during migration.
+  return {...review,memory:reconstructed.memory};
 }
 export function saveWord(s:State,input:WordContent,id:string,now:number,editing=false):State {
   const term=input.term.trim(),meaning=input.meaning.trim();
@@ -46,8 +54,9 @@ export function saveWord(s:State,input:WordContent,id:string,now:number,editing=
   if(!editing&&old) throw Error("Duplicate identifier.");
   const item:Word={...input,term,meaning,id,createdAt:old?.createdAt??now,updatedAt:now};
   const changed=old&&(normalize(old.term)!==normalize(term)||normalize(old.meaning)!==normalize(meaning));
+  const invalidSession=old&&s.session?.questions.slice(s.session.index).some(q=>q.wordId===id);
   const collections=input.collection&&!s.collections.includes(input.collection)?[...s.collections,input.collection]:s.collections;
-  return {...s,collections,words:old?s.words.map(w=>w.id===id?item:w):[item,...s.words],reviews:{...s.reviews,[id]:changed||!old?newReview(now):s.reviews[id]},session:changed?null:s.session};
+  return {...s,collections,words:old?s.words.map(w=>w.id===id?item:w):[item,...s.words],reviews:{...s.reviews,[id]:changed||!old?newReview(now):s.reviews[id]},session:invalidSession?null:s.session};
 }
 export function removeWord(s:State,id:string):State {
   const reviews={...s.reviews}; delete reviews[id];
@@ -66,7 +75,8 @@ const escapeRegex=(s:string)=>s.replace(/[.*+?^$${}()|[\]\\]/g,"\\$&");
 export function question(w:Word,mode:ExerciseMode):Question|null {
   const base={wordId:w.id,mode,options:[] as string[]};
   if(mode==="flashcard") return {...base,prompt:w.term,expected:w.meaning};
-  if(mode==="reverse"||mode==="spelling") return {...base,prompt:w.meaning,expected:w.term};
+  if(mode==="reverse") return {...base,prompt:w.meaning,expected:w.term};
+  if(mode==="spelling") return {...base,prompt:w.meaning,expected:w.term};
   if(mode==="paraphrase") {
     // User-curated equivalents are self-checked against the example, not assumed universally interchangeable.
     if(!w.synonyms.trim()||!w.example.trim()) return null;
@@ -86,16 +96,17 @@ export function question(w:Word,mode:ExerciseMode):Question|null {
   return {...base,prompt:"Write a natural sentence using “"+w.term+"”.",expected:w.example||w.meaning};
 }
 export function startSession(s:State,mode:Mode,count:number,now:number,id:string,reviewOnly=false,collection=""):State {
-  const modes:ExerciseMode[]=["spelling","reverse","context","paraphrase","family","flashcard"];
+  const modes:ExerciseMode[]=["flashcard","reverse","spelling","context","paraphrase","family","writing"];
+  const stats=new Map<string,{tries:number;misses:number;last:number}>();
+  for(const a of s.attempts){const key=a.wordId+":"+a.mode;const v=stats.get(key)??{tries:0,misses:0,last:0};v.tries++;if(!a.correct)v.misses++;v.last=Math.max(v.last,a.at);stats.set(key,v);}
+  const score=(wordId:string,m:ExerciseMode)=>{const v=stats.get(wordId+":"+m);return v?(v.misses+1)/(v.tries+3)+Math.min(0.3,Math.max(0,now-v.last)/(DAY*30)*0.3):0.55;};
   const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>s.reviews[b.id].lapses-s.reviews[a.id].lapses||s.reviews[a.id].due-s.reviews[b.id].due)).filter(w=>!collection||w.collection===collection);
   const questions:Question[]=[];
   for(const w of pool) {
     let q:Question|null;
     if(mode==="mixed") {
       const candidates=modes.map(m=>question(w,m)).filter((v):v is Question=>v!==null);
-      const misses=(m:ExerciseMode)=>s.attempts.filter(a=>a.wordId===w.id&&a.mode===m&&!a.correct).length;
-      const tries=(m:ExerciseMode)=>s.attempts.filter(a=>a.wordId===w.id&&a.mode===m).length;
-      candidates.sort((a,b)=>misses(b.mode)-misses(a.mode)||tries(a.mode)-tries(b.mode));
+      candidates.sort((a,b)=>score(w.id,b.mode)-score(w.id,a.mode));
       q=candidates[0]??null;
     } else q=question(w,mode);
     if(q) questions.push(q);
@@ -105,6 +116,7 @@ export function startSession(s:State,mode:Mode,count:number,now:number,id:string
   return {...s,session:{id,mode,questions,index:0,startedAt:now}};
 }
 export function record(s:State,sessionId:string,index:number,rating:Rating,answer:string,now:number,id:string):State {
+  if(![1,2,3,4].includes(rating))throw Error("Invalid rating.");
   const session=s.session;
   if(!session||session.id!==sessionId||session.index!==index) throw Error("This answer was already recorded or the session changed.");
   const q=session.questions[index],review=s.reviews[q.wordId];
@@ -114,15 +126,18 @@ export function record(s:State,sessionId:string,index:number,rating:Rating,answe
   const attempt:Attempt={id,wordId:q.wordId,at:now,mode:q.mode,rating,correct,answer,expected:q.expected,selfAssessed};
   // Writing self-assessment is tracked but does not alter the memorisation schedule.
   const scheduled=schedule(review,correct?rating:1,now);
-  const nextReviews=q.mode==="writing"||(correct&&review.due>now)?s.reviews:{...s.reviews,[q.wordId]:scheduled};
+  const nextReviews=q.mode==="writing"||(correct&&review.due>now&&review.stage==="review")?s.reviews:{...s.reviews,[q.wordId]:scheduled};
   const nextIndex=index+1;
-  return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:nextIndex>=session.questions.length?null:{...session,index:nextIndex}};
+  // At most one extra retry per word/mode in a session. No endless failure loop.
+  const prior=session.questions.slice(0,index).some(v=>v.wordId===q.wordId&&v.mode===q.mode);
+  const questions=!correct&&!prior&&session.questions.length<100?[...session.questions,q]:session.questions;
+  return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:nextIndex>=questions.length?null:{...session,questions,index:nextIndex,draft:"",revealed:false}};
 }
 export function checkAnswer(answer:string,expected:string,strict:boolean) {
   return strict?answer.trim().normalize("NFC")===expected.trim().normalize("NFC"):normalize(answer)===normalize(expected);
 }
 export function spellingDiff(actual:string,expected:string):{kind:"same"|"missing"|"extra"|"replace";text:string}[] {
-  const a=Array.from(actual),b=Array.from(expected);
+  const a=Array.from(actual.normalize("NFC")).slice(0,300),b=Array.from(expected.normalize("NFC")).slice(0,300);
   const dp=Array.from({length:a.length+1},()=>Array<number>(b.length+1).fill(0));
   for(let i=0;i<=a.length;i++) dp[i][0]=i;
   for(let j=0;j<=b.length;j++) dp[0][j]=j;

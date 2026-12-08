@@ -1,21 +1,22 @@
 {
   "name": "lexora",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && node scripts/offline.mjs",
+    "start": "serve out -l 3000",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "lint": "eslint .",
     "test:e2e": "playwright test",
-    "serve": "npx --no-install serve out -l 3000"
+    "serve": "serve out -l 3000"
   },
   "dependencies": {
     "next": "^16.0.10",
     "react": "^19.2.3",
-    "react-dom": "^19.2.3"
+    "react-dom": "^19.2.3",
+    "ts-fsrs": "5.2.3"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
@@ -26,7 +27,8 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.0.10",
     "@playwright/test": "^1.56.1",
-    "serve": "^14.2.4"
+    "serve": "^14.2.4",
+    "fake-indexeddb": "6.2.4"
   },
   "engines": {
     "node": ">=22"
