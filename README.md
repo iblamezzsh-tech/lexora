@@ -18,8 +18,9 @@ Open http://localhost:3000. Run the checks with:
 
 The Next.js static export is generated into out/. Import this repository into Vercel using the Next.js preset, or serve out/ over HTTPS on a static host. No secrets or environment variables are required. The service worker is registered only in production.
 
-## Implemented in v0.1
+## Implemented in v0.2
 
+- Redesigned editorial Today workspace, inline capture, curated 20-word Academic essentials pack with optional suggestions, goal ring and focused study layout.
 - Six connected workspace sections, responsive light/dark/system themes.
 - Fast vocabulary capture, editable optional context fields, duplicate sense detection, filtering, favorites, bulk deletion and collection management.
 - CSV/TSV/two-column text import, CSV vocabulary export and complete versioned JSON backups.

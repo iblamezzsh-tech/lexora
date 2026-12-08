@@ -29,7 +29,7 @@ const rating=(v:unknown)=>[1,2,3,4].includes(v as number);
 export function validateBackup(raw:unknown):State {
   if(!object(raw)||raw.version!==1||!Array.isArray(raw.words)||!object(raw.reviews)||!Array.isArray(raw.attempts)||!Array.isArray(raw.collections)||!object(raw.settings)) throw Error("Unsupported or invalid Lexora backup.");
   const words:Word[]=raw.words.map(w=>{
-    if(!object(w)||!str(w.id)||!w.id||!finite(w.createdAt)||!finite(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
+    if(!object(w)||!str(w.id)||!w.id||["__proto__","constructor","prototype"].includes(w.id)||!finite(w.createdAt)||!finite(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
     for(const k of Object.keys(blankWord)) if(k!=="favorite"&&k!=="category"&&!str(w[k])) throw Error("Invalid vocabulary field: "+k);
     if(typeof w.favorite!=="boolean"||!CATEGORIES.includes(w.category as Word["category"])) throw Error("Invalid word category.");
     return w as unknown as Word;

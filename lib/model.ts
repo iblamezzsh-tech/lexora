@@ -54,8 +54,9 @@ export function removeWord(s:State,id:string):State {
   return {...s,words:s.words.filter(w=>w.id!==id),reviews,session:s.session?.questions.some(q=>q.wordId===id)?null:s.session};
 }
 export function dueWords(s:State,now:number):Word[] {
-  const seenToday=new Set(s.attempts.filter(a=>dayKey(a.at)===dayKey(now)).map(a=>a.wordId));
-  const introducedToday=s.words.filter(w=>seenToday.has(w.id)&&!s.attempts.some(a=>a.wordId===w.id&&dayKey(a.at)<dayKey(now))).length;
+  const today=dayKey(now), seenToday=new Set<string>(), seenEarlier=new Set<string>();
+  for(const a of s.attempts){const day=dayKey(a.at);if(day===today)seenToday.add(a.wordId);else if(day<today)seenEarlier.add(a.wordId);}
+  const introducedToday=s.words.filter(w=>seenToday.has(w.id)&&!seenEarlier.has(w.id)).length;
   const limit=Math.max(0,s.settings.newLimit-introducedToday);
   const due=s.words.filter(w=>s.reviews[w.id]?.due<=now);
   const compare=(a:Word,b:Word)=>s.reviews[a.id].due-s.reviews[b.id].due||s.reviews[b.id].lapses-s.reviews[a.id].lapses||a.id.localeCompare(b.id);
@@ -112,7 +113,8 @@ export function record(s:State,sessionId:string,index:number,rating:Rating,answe
   const correct=selfAssessed?rating>=2:checkAnswer(answer,q.expected,s.settings.strict&&q.mode==="spelling");
   const attempt:Attempt={id,wordId:q.wordId,at:now,mode:q.mode,rating,correct,answer,expected:q.expected,selfAssessed};
   // Writing self-assessment is tracked but does not alter the memorisation schedule.
-  const nextReviews=q.mode==="writing"?s.reviews:{...s.reviews,[q.wordId]:schedule(review,correct?rating:1,now)};
+  const scheduled=schedule(review,correct?rating:1,now);
+  const nextReviews=q.mode==="writing"||(correct&&review.due>now)?s.reviews:{...s.reviews,[q.wordId]:scheduled};
   const nextIndex=index+1;
   return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:nextIndex>=session.questions.length?null:{...session,index:nextIndex}};
 }
