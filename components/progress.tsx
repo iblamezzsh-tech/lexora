@@ -3,7 +3,7 @@ import {MODES,spellingDiff,inCollection,type State} from "../lib/model";
 import {INFO} from "./study-shared";
 import {Panel,Activity} from "./ui-common";
 export default function Progress({data}:{data:State}){
- const reviewed=new Set(data.attempts.map(a=>a.wordId)).size;
+ const activeIds=new Set(data.words.map(w=>w.id));const reviewed=new Set(data.attempts.filter(a=>activeIds.has(a.wordId)).map(a=>a.wordId)).size;
  const sustained=data.words.filter(w=>{const r=data.reviews[w.id];return r.repetitions>=3&&r.interval>=7;}).length;
  const missed=new Map<string,number>();for(const a of data.attempts)if(!a.correct)missed.set(a.wordId,(missed.get(a.wordId)??0)+1);
  const failures=data.words.map(w=>({id:w.id,word:w.term,count:missed.get(w.id)??0})).filter(x=>x.count).sort((a,b)=>b.count-a.count).slice(0,5);

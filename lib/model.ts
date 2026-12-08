@@ -17,7 +17,7 @@ export interface Review { due:number; interval:number; repetitions:number; lapse
 export interface Memory { stability:number; difficulty:number; elapsed_days:number; scheduled_days:number; learning_steps:number; reps:number; lapses:number; state:0|1|2|3; last_review?:number }
 export interface Attempt { id:string; wordId:string; at:number; mode:ExerciseMode; rating:Rating; correct:boolean; answer:string; expected:string; selfAssessed:boolean; }
 export interface Question { wordId:string; mode:ExerciseMode; prompt:string; expected:string; options:string[] }
-export interface Session { id:string; mode:Mode; questions:Question[]; index:number; startedAt:number; draft?:string; revealed?:boolean }
+export interface Session { id:string; mode:Mode; questions:Question[]; index:number; startedAt:number; draft?:string; revealed?:boolean; targetMs?:number; elapsedMs?:number }
 export interface Settings { theme:Theme; goal:number; newLimit:number; strict:boolean; pronunciation?:"en-US"|"en-GB" }
 export interface State { version:1; revision:number; words:Word[]; reviews:Record<string,Review>; attempts:Attempt[]; collections:string[]; settings:Settings; session:Session|null }
 export const blankWord:WordContent = {term:"",meaning:"",definition:"",uzbek:"",russian:"",pos:"",ipa:"",example:"",synonyms:"",antonyms:"",collocations:"",family:"",source:"",notes:"",collection:"",category:"General English",favorite:false};
@@ -69,7 +69,7 @@ export function removeWord(s:State,id:string):State {
 }
 export function dueWords(s:State,now:number):Word[] {
   const today=dayKey(now), seenToday=new Set<string>(), seenEarlier=new Set<string>();
-  for(const a of s.attempts){const day=dayKey(a.at);if(day===today)seenToday.add(a.wordId);else if(day<today)seenEarlier.add(a.wordId);}
+  for(const a of s.attempts){if(a.mode==="writing")continue;const day=dayKey(a.at);if(day===today)seenToday.add(a.wordId);else if(day<today)seenEarlier.add(a.wordId);}
   const introducedToday=s.words.filter(w=>seenToday.has(w.id)&&!seenEarlier.has(w.id)).length;
   const limit=Math.max(0,s.settings.newLimit-introducedToday);
   const due=s.words.filter(w=>s.reviews[w.id]?.due<=now);
@@ -90,8 +90,8 @@ export function question(w:Word,mode:ExerciseMode,variant=0):Question|null {
     if(!w.example.trim()) return null;
     const forms=[w.term,...(w.variants??"").split(/[;\n]/).map(x=>x.trim()).filter(Boolean)].sort((a,b)=>b.length-a.length);
     const pattern=new RegExp("(?<![\\p{L}\\p{N}])(?:"+forms.map(escapeRegex).join("|")+")(?![\\p{L}\\p{N}])","giu");
-    const match=w.example.match(pattern);if(!match)return null;
-    return {...base,prompt:w.example.replace(pattern,"______"),expected:match[0]};
+    const match=w.example.match(new RegExp(pattern.source,"iu"));if(!match)return null;
+    return {...base,prompt:w.example.replace(new RegExp(pattern.source,"iu"),"______"),expected:match[0]};
   }
   if(mode==="family") {
     if(!w.family.trim()) return null;
@@ -106,7 +106,8 @@ export function startSession(s:State,mode:Mode,count:number,now:number,id:string
   const stats=new Map<string,{tries:number;misses:number;last:number}>();
   for(const a of s.attempts){const key=a.wordId+":"+a.mode;const v=stats.get(key)??{tries:0,misses:0,last:0};v.tries++;if(!a.correct)v.misses++;v.last=Math.max(v.last,a.at);stats.set(key,v);}
   const score=(wordId:string,m:ExerciseMode)=>{const v=stats.get(wordId+":"+m),skill=s.reviews[wordId]?.skills?.[m];const urgency=skill?Math.max(0,Math.min(0.6,(now-skill.due)/DAY*0.15+0.25)):0.3;return (v?(v.misses+1)/(v.tries+3):0.4)+urgency;};
-  const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>s.reviews[b.id].lapses-s.reviews[a.id].lapses||s.reviews[a.id].due-s.reviews[b.id].due)).filter(w=>inCollection(w,collection));
+  const skillDue=(w:Word)=>mode==="mixed"?Math.min(s.reviews[w.id].due,...Object.values(s.reviews[w.id].skills??{}).map(r=>r.due)):s.reviews[w.id].skills?.[mode]?.due??s.reviews[w.id].due;
+  const pool=(reviewOnly?dueWords(s,now):[...s.words].sort((a,b)=>Number(skillDue(b)<=now)-Number(skillDue(a)<=now)||skillDue(a)-skillDue(b)||s.reviews[b.id].lapses-s.reviews[a.id].lapses)).filter(w=>inCollection(w,collection));
   const questions:Question[]=[];
   for(const w of pool) {
     let q:Question|null;
@@ -119,9 +120,9 @@ export function startSession(s:State,mode:Mode,count:number,now:number,id:string
     if(questions.length>=count) break;
   }
   if(!questions.length) throw Error("No eligible words. Add vocabulary or the required example, synonyms, or word-family details.");
-  return {...s,session:{id,mode,questions,index:0,startedAt:now}};
+  return {...s,session:{id,mode,questions,index:0,startedAt:now,targetMs:count===4?120000:count===8?300000:count===20?900000:undefined,elapsedMs:0}};
 }
-export function record(s:State,sessionId:string,index:number,rating:Rating,answer:string,now:number,id:string):State {
+export function record(s:State,sessionId:string,index:number,rating:Rating,answer:string,now:number,id:string,activeMs=0):State {
   if(![1,2,3,4].includes(rating))throw Error("Invalid rating.");
   const session=s.session;
   if(!session||session.id!==sessionId||session.index!==index) throw Error("This answer was already recorded or the session changed.");
@@ -136,11 +137,13 @@ export function record(s:State,sessionId:string,index:number,rating:Rating,answe
   const priorSkill=review.skills?.[q.mode]??newReview(now);
   const skill=q.mode==="writing"?undefined:schedule(priorSkill,correct?rating:1,now);
   const nextReviews=skill?{...s.reviews,[q.wordId]:{...aggregate,skills:{...review.skills,[q.mode]:skill}}}:s.reviews;
+  const elapsedMs=(session.elapsedMs??0)+Math.max(0,Math.min(Number.isFinite(activeMs)?activeMs:0,3600000));
+  const timeUp=!!session.targetMs&&elapsedMs>=session.targetMs;
   const nextIndex=index+1;
   // At most one extra retry per word/mode in a session. No endless failure loop.
   const prior=session.questions.slice(0,index).some(v=>v.wordId===q.wordId&&v.mode===q.mode);
   const questions=!correct&&!prior&&session.questions.length<100?[...session.questions,q]:session.questions;
-  return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:nextIndex>=questions.length?null:{...session,questions,index:nextIndex,draft:"",revealed:false}};
+  return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:timeUp||nextIndex>=questions.length?null:{...session,questions,index:nextIndex,draft:"",revealed:false,elapsedMs}};
 }
 export function isTyped(q:Question){return ["reverse","spelling","context"].includes(q.mode)||(q.mode==="family"&&q.options.length>0);}
 export function gradeAnswer(q:Question,answer:string,strict:boolean){const exact=strict&&q.mode==="spelling";return [q.expected,...q.options].some(v=>checkAnswer(answer,v,exact));}

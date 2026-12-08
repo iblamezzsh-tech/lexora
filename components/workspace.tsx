@@ -20,7 +20,7 @@ const uid=()=>crypto.randomUUID();
 function Glyph({name}:{name:Page}){return <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[name]}/></svg>}
 export default function Workspace(){
  const [data,setData]=useState<State|null>(null);
- const current=useRef<State|null>(null), busyRef=useRef(false), channel=useRef<BroadcastChannel|null>(null);
+ const current=useRef<State|null>(null), busyRef=useRef(false), channel=useRef<BroadcastChannel|null>(null), interacting=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [page,setPage]=useState<Page>("Today"),[editor,setEditor]=useState<Word|"new"|null>(null),[bulk,setBulk]=useState(false),[studying,setStudying]=useState(false),[complete,setComplete]=useState(false);
  const [collectionFilter,setCollectionFilter]=useState("");
@@ -33,8 +33,9 @@ export default function Workspace(){
  useEffect(()=>{if(!data)return;const mq=window.matchMedia("(prefers-color-scheme: dark)");const apply=()=>{document.documentElement.dataset.theme=data.settings.theme==="system"?(mq.matches?"dark":"light"):data.settings.theme;};apply();mq.addEventListener("change",apply);return()=>mq.removeEventListener("change",apply);},[data]);
  useEffect(()=>{if("serviceWorker" in navigator&&process.env.NODE_ENV==="production"){navigator.serviceWorker.register("/sw.js").catch(()=>{/* Online use remains available. */});}},[]);
  useEffect(()=>{if(!notice)return;const t=window.setTimeout(()=>setNotice(""),3600);return()=>window.clearTimeout(t);},[notice]);
+ useEffect(()=>{interacting.current=!!editor||bulk||studying;},[editor,bulk,studying]);
  useEffect(()=>{if(typeof BroadcastChannel==="undefined")return;const bus=new BroadcastChannel("lexora-revision");channel.current=bus;let active=true;
- bus.onmessage=()=>{if(busyRef.current)return;void load().then(next=>{if(active&&!busyRef.current&&next.revision>(current.current?.revision??-1)){current.current=next;setData(next);setStudying(false);setComplete(false);setEditor(null);setBulk(false);setNotice("Workspace updated from another tab");}}).catch(()=>{});};
+ bus.onmessage=()=>{if(busyRef.current)return;if(interacting.current){setNotice("Another tab changed the workspace. Reload before saving to avoid conflicts.");return;}void load().then(next=>{if(active&&!busyRef.current&&!interacting.current&&next.revision>(current.current?.revision??-1)){current.current=next;setData(next);setStudying(false);setComplete(false);setEditor(null);setBulk(false);setNotice("Workspace updated from another tab");}}).catch(()=>{});};
  return()=>{active=false;bus.close();channel.current=null;};},[]);
  const mutate:Mutate=async fn=>{
    if(busyRef.current||!current.current)return false;
@@ -48,8 +49,8 @@ export default function Workspace(){
    if(data?.session&&!window.confirm("Replace your unfinished session? Recorded reviews will be kept."))return;
    if(await mutate(s=>startSession(s,mode,count,Date.now(),uid(),due,collection))){setStudying(true);setComplete(false);}
  }
- async function finishAnswer(session:Session,rating:Rating,answer:string){
-   if(await mutate(s=>record(s,session.id,session.index,rating,answer,Date.now(),uid()))&&!current.current?.session){setStudying(false);setComplete(true);}
+ async function finishAnswer(session:Session,rating:Rating,answer:string,activeMs:number){
+   if(await mutate(s=>record(s,session.id,session.index,rating,answer,Date.now(),uid(),activeMs))&&!current.current?.session){setStudying(false);setComplete(true);}
  }
  if(!data)return <main className="boot"><div className="brand-mark">L<span>.</span></div><h1>Lexora</h1><p>{bootError||"Opening your learning workspace…"}</p>{bootError&&<><button className="primary" onClick={()=>window.location.reload()}>Try again</button><button className="secondary" onClick={()=>void recoveryExport().then(raw=>exportFile("lexora-recovery.json",JSON.stringify(raw,null,2),"application/json")).catch(()=>window.alert("Could not read recovery data."))}>Download recovery data</button></>}</main>;
  const now=clock, due=dueWords(data,now);
@@ -65,7 +66,7 @@ export default function Workspace(){
     <header className="topbar"><span className="breadcrumb">Workspace <span>/</span> {studying?"Study session":page}</span><div className="top-actions"><button className="theme-toggle" aria-label="Switch color theme" aria-pressed={data.settings.theme==="dark"} title="Switch color theme" disabled={busy} onClick={()=>void mutate(s=>({...s,settings:{...s.settings,theme:document.documentElement.dataset.theme==="dark"?"light":"dark"}}))}>{data.settings.theme==="dark"?"☀":"◐"}</button><button className="primary compact" onClick={()=>{setStudying(false);setEditor("new");}}>＋ <span>Add word</span><kbd>Ctrl K</kbd></button></div></header>
     {error&&<div className="alert" role="alert">{error}<button onClick={()=>setError("")} aria-label="Dismiss error">×</button></div>}
     {notice&&<div className="toast" role="status">{notice}</div>}
-    {studying&&data.session?<Study key={data.session.id+":"+data.session.index} session={data.session} word={data.words.find(w=>w.id===data.session!.questions[data.session!.index].wordId)!} strict={data.settings.strict} pronunciation={data.settings.pronunciation} busy={busy} onRate={(r,a)=>void finishAnswer(data.session!,r,a)} onPause={()=>setStudying(false)} onDraft={(draft,revealed)=>{const active=current.current?.session;if(active&&active.id===data.session?.id&&active.index===data.session?.index)void mutate(s=>({...s,session:s.session?{...s.session,draft,revealed}:null}));}}/>:
+    {studying&&data.session?<Study key={data.session.id+":"+data.session.index} session={data.session} word={data.words.find(w=>w.id===data.session!.questions[data.session!.index].wordId)!} strict={data.settings.strict} pronunciation={data.settings.pronunciation} busy={busy} onRate={(r,a,ms)=>void finishAnswer(data.session!,r,a,ms)} onPause={()=>setStudying(false)} onDraft={(draft,revealed)=>{const active=current.current?.session;if(active&&active.id===data.session?.id&&active.index===data.session?.index)void mutate(s=>({...s,session:s.session?{...s.session,draft,revealed}:null}));}}/>:
     complete?<Panel className="completion"><div className="eyebrow" data-testid="session-complete">SESSION COMPLETE</div><h1>Small steps.<br/>Real progress.</h1><p>Your review history and next review dates are saved.</p><button className="primary" onClick={()=>navigate("Today")}>Back to Today →</button></Panel>:
     page==="Today"?<Today data={data} now={now} due={due} busy={busy} resume={()=>setStudying(true)} start={start} capture={async w=>{const ok=await mutate(s=>saveWord(s,w,uid(),Date.now()));if(ok)setNotice("Word saved");return ok;}} addPack={async()=>{const ok=await mutate(s=>importPack(s,Date.now(),uid));if(ok)setNotice("Academic essentials added");return ok;}} edit={setEditor} library={()=>navigate("Vocabulary")} practice={()=>navigate("Practice")} activity={<Activity data={data}/>}/>:
     page==="Vocabulary"?<Library data={data} initialCollection={collectionFilter} busy={busy} onAdd={()=>setEditor("new")} onBulk={()=>setBulk(true)} onEdit={setEditor} mutate={mutate} notify={setNotice}/>:

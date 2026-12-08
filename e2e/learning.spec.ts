@@ -107,3 +107,14 @@ test("collection membership and variants can be edited and persist",async({page}
  await expect(page.getByRole("checkbox",{name:"SAT",exact:true})).toBeChecked();
  await expect(page.getByLabel("Accepted word forms",{exact:true})).toHaveValue("organize");
 });
+
+test("committed vocabulary is reflected in a second browser tab",async({page,context})=>{
+ await page.goto("/");
+ const second=await context.newPage();await second.goto("/");
+ await expect(second.getByRole("heading",{name:"Make words yours."})).toBeVisible();
+ await page.getByLabel("English word or phrase",{exact:true}).fill("coherent");
+ await page.getByLabel("Translation or meaning",{exact:true}).fill("logical");
+ await page.getByRole("button",{name:"Save word"}).click();
+ await expect(page.getByRole("status")).toHaveText("Word saved");
+ await expect(second.getByRole("button",{name:/coherent logical/})).toBeVisible();
+});

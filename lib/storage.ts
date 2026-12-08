@@ -108,7 +108,7 @@ export function validateBackup(raw:unknown):State {
     if(!object(a)||!str(a.id)||!str(a.wordId)||!timestamp(a.at)||!MODES.slice(0,-1).includes(a.mode as Attempt["mode"])||!rating(a.rating)||typeof a.correct!=="boolean"||typeof a.selfAssessed!=="boolean"||!bounded(a.answer)||!bounded(a.expected,4000)) throw Error("Invalid review history.");
     return a as unknown as Attempt;
   });
-  if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(str)) throw Error("Invalid history or collections.");
+  if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(c=>bounded(c,80))) throw Error("Invalid history or collections.");
   const history=new Map<string,Attempt[]>();
   for(const a of attempts){const list=history.get(a.wordId)??[];list.push(a);history.set(a.wordId,list);}
   for(const w of words){const entries=(history.get(w.id)??[]).filter(a=>a.at>=(w.memoryResetAt??w.createdAt));reviews[w.id]=restoreSkills(restoreMemory(reviews[w.id],entries),entries);}
@@ -116,7 +116,7 @@ export function validateBackup(raw:unknown):State {
   const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true,pronunciation:s.pronunciation==="en-GB"?"en-GB":"en-US"};
   let session:Session|null=null;
   const z=raw.session;
-  if(object(z)&&str(z.id)&&MODES.includes(z.mode as Session["mode"])&&timestamp(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&bounded(q.prompt,5000)&&bounded(q.expected,4000)&&Array.isArray(q.options)&&q.options.every(str))) session={...z,draft:bounded(z.draft)?z.draft:"",revealed:z.revealed===true} as unknown as Session;
+  if(object(z)&&str(z.id)&&MODES.includes(z.mode as Session["mode"])&&timestamp(z.startedAt)&&finite(z.index)&&Number.isInteger(z.index)&&Array.isArray(z.questions)&&z.index<z.questions.length&&z.questions.every(q=>object(q)&&str(q.wordId)&&words.some(w=>w.id===q.wordId)&&MODES.slice(0,-1).includes(q.mode as Attempt["mode"])&&bounded(q.prompt,5000)&&bounded(q.expected,4000)&&Array.isArray(q.options)&&q.options.every(str))) session={...z,draft:bounded(z.draft)?z.draft:"",revealed:z.revealed===true,targetMs:finite(z.targetMs)&&z.targetMs<=3600000?z.targetMs:undefined,elapsedMs:finite(z.elapsedMs)&&z.elapsedMs<=86400000?z.elapsedMs:0} as unknown as Session;
   return {version:1,revision:finite(raw.revision)?raw.revision:0,words,reviews,attempts,collections:[...new Set([...raw.collections,...words.flatMap(memberships)])],settings,session};
 }
 export function parseDelimited(input:string):[string,string][] {
