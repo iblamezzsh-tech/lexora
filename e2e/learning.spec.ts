@@ -1,0 +1,34 @@
+import {expect,test} from "@playwright/test";
+test("capture, persist, recall, and resume",async({page})=>{
+ await page.goto("/");
+ await expect(page.getByRole("heading",{name:"Make words yours."})).toBeVisible();
+ await page.getByLabel("English word or phrase",{exact:true}).fill("allocate");
+ await page.getByLabel("Translation or meaning",{exact:true}).fill("assign resources");
+ await page.getByRole("button",{name:"Save word"}).click();
+ await expect(page.getByRole("status")).toHaveText("Word saved");
+ await page.reload();
+ await expect(page.getByRole("button",{name:/allocate assign resources/})).toBeVisible();
+ await page.getByRole("button",{name:/Start learning/}).click();
+ await expect(page.getByRole("heading",{name:"allocate",exact:true})).toBeVisible();
+ await page.getByRole("button",{name:"Reveal answer"}).click();
+ await expect(page.getByRole("heading",{name:"assign resources"})).toBeVisible();
+ await page.getByRole("button",{name:/3 Good/}).click();
+ await expect(page.getByRole("heading",{name:"Small steps.Real progress."})).toBeVisible();
+ await page.getByRole("button",{name:"Back to Today"}).click();
+ await expect(page.getByText("Daily goal",{exact:false}).first()).toBeVisible();
+});
+test("starter pack, filtering, theme persistence and responsive width",async({page})=>{
+ await page.goto("/");
+ await page.getByRole("button",{name:"Preview words"}).click();
+ await expect(page.getByText("Academic essentials.",{exact:true})).toBeVisible();
+ await page.getByRole("button",{name:"Add 20 words"}).click();
+ await expect(page.getByRole("status")).toHaveText("Academic essentials added");
+ await page.getByRole("navigation").getByRole("button",{name:"Vocabulary"}).click();
+ await page.getByRole("textbox",{name:"Search vocabulary"}).fill("mitigate");
+ await expect(page.getByText("1 results")).toBeVisible();
+ await page.getByRole("button",{name:"Switch color theme"}).click();
+ const theme=await page.locator("html").getAttribute("data-theme");
+ await page.reload();
+ await expect(page.locator("html")).toHaveAttribute("data-theme",theme!);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});

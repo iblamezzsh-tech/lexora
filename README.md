@@ -15,6 +15,8 @@ Open http://localhost:3000. Run the checks with:
     npm run lint
     npm test
     npm run build
+    npx playwright install chromium
+    npm run test:e2e
 
 The Next.js static export is generated into out/. Import this repository into Vercel using the Next.js preset, or serve out/ over HTTPS on a static host. No secrets or environment variables are required. The service worker is registered only in production.
 
@@ -41,4 +43,4 @@ No account, backend or external dictionary is required. Vocabulary and history l
 
 ## Known limitations and next steps
 
-No dictionary/AI enrichment, cloud sync, automatic writing feedback, FSRS, external pronunciation provider, or cross-device account yet. Paraphrases and word families use user-curated content and self-assessment; context exercises require an exact word in a saved example. Mixed practice prioritizes recorded weaknesses; it does not infer language proficiency. CSV exports the two required fields only; use JSON for full fidelity. Session time estimates are approximate. Pronunciation and installation availability depend on the browser. Offline shell behavior, real-device usability, accessibility and cross-browser flows require end-to-end verification. A dependency lockfile should be generated after installing dependencies. No IELTS score guarantee is implied.
+No dictionary/AI enrichment, cloud sync, automatic writing feedback, FSRS, external pronunciation provider, or cross-device account yet. Paraphrases and word families use user-curated content and self-assessment; context exercises require an exact word in a saved example. Mixed practice prioritizes recorded weaknesses; it does not infer language proficiency. CSV exports the two required fields only; use JSON for full fidelity. Session time estimates are approximate. Pronunciation and installation availability depend on the browser. Desktop and mobile Chromium end-to-end smoke tests are included; offline shell behavior, real-device usability, accessibility and other browsers still require verification. A dependency lockfile should be generated after installing dependencies. No IELTS score guarantee is implied.
