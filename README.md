@@ -67,3 +67,5 @@ Recognition unlocks reverse recall and spelling; successful production unlocks e
 Five optional original study collections include 40 entries and 16 original multiple-choice reading/context exercises. Progress distinguishes first attempts from retries and objective checks from self-assessment. Spelling patterns are deterministic, not AI assessment. Vercel deployment includes security headers and CI runs a separate production dependency audit.
 
 Optional MyMemory translation lookup sends the entered term only after an explicit language button click. Suggestions may be wrong or quota-limited; manual entry and offline collections work without it. No email, key or paid plan is configured. See https://mymemory.translated.net/doc/spec.php and https://mymemory.translated.net/doc/usagelimits.php. Live service availability is not guaranteed.
+
+PWA builds generate raster app icons and maskable/Apple touch icons offline. The service-worker generator is covered by a deterministic release lifecycle test.

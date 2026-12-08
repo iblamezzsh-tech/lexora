@@ -7,7 +7,7 @@
     "build": "next build && node scripts/offline.mjs",
     "start": "serve out -l 3000",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts tests/*.test.mjs",
     "lint": "eslint .",
     "test:e2e": "playwright test",
     "serve": "serve out -l 3000"
