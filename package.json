@@ -28,7 +28,7 @@
     "axe-core": "4.14.1",
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.0.10",
-    "fake-indexeddb": "6.2.4",
+    "fake-indexeddb": "6.2.9",
     "prettier": "3.6.2",
     "serve": "^14.2.4",
     "tsx": "^4.20.0",
