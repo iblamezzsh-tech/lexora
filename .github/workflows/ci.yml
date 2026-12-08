@@ -13,9 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
-      - name: Capture generated dependency lockfile for repository integration
-        run: node -e 'const s=JSON.stringify(require("./package-lock.json"));for(let i=0;i<s.length;i+=6000)console.log("LEXORA_LOCK_PART:"+String(i/6000)+":"+s.slice(i,i+6000));console.log("LEXORA_LOCK_END:"+s.length)'
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

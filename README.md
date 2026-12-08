@@ -6,7 +6,7 @@
 
 Node.js 22 or newer is required.
 
-    npm install
+    npm ci
     npm run dev
 
 Open http://localhost:3000. Run the checks with:
@@ -43,4 +43,4 @@ No account, backend or external dictionary is required. Vocabulary and history l
 
 ## Known limitations and next steps
 
-Optional English dictionary lookup uses Free Dictionary API and sends only the chosen term on explicit request; results are editable and attributed. No automatic translation, AI writing feedback, cloud sync, external pronunciation provider, or cross-device account yet. Paraphrases and word families use user-curated content and self-assessment; context exercises require an exact word in a saved example. Mixed practice prioritizes recorded weaknesses; it does not infer language proficiency. CSV exports the two required fields only; use JSON for full fidelity. Session time estimates are approximate. Pronunciation and installation availability depend on the browser. Desktop and mobile Chromium end-to-end smoke tests are included; offline shell behavior, real-device usability, accessibility and other browsers still require verification. A dependency lockfile should be generated after installing dependencies. The build generates a content-versioned offline cache manifest. No IELTS score guarantee is implied.
+Optional English dictionary lookup uses Free Dictionary API and sends only the chosen term on explicit request; results are editable and attributed. No automatic translation, AI writing feedback, cloud sync, external pronunciation provider, or cross-device account yet. Paraphrases and word families use user-curated content and self-assessment; context exercises require an exact word in a saved example. Mixed practice prioritizes recorded weaknesses; it does not infer language proficiency. CSV exports the two required fields only; use JSON for full fidelity. Session time estimates are approximate. Pronunciation and installation availability depend on the browser. Desktop and mobile Chromium end-to-end smoke tests are included; offline shell behavior, real-device usability, accessibility and other browsers still require verification. Dependencies are locked with package-lock.json and CI uses npm ci. The build generates a content-versioned offline cache manifest. No IELTS score guarantee is implied.
