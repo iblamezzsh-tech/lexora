@@ -26,3 +26,5 @@ test("legacy database migration preserves vocabulary, revision and history",asyn
  await new Promise<void>((resolve,reject)=>{const req=indexedDB.open("lexora",1);req.onupgradeneeded=()=>req.result.createObjectStore("workspace");req.onsuccess=()=>{const db=req.result,tx=db.transaction("workspace","readwrite");tx.objectStore("workspace").put({...old,revision:7},"state");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};};req.onerror=()=>reject(req.error);});
  const migrated=await load();assert.equal(migrated.revision,7);assert.equal(migrated.words[0].term,"coherent");assert.equal((await localBackup())?.words[0].id,"old");
 });
+
+test("explicit restore snapshots preserve the replaced workspace even when IDs are identical",async()=>{const state=await load();const word=state.words[0];const edited=saveWord(state,{...word,meaning:"updated meaning"},word.id,Date.now(),true);const saved=await persist(edited,state.revision,state,true);assert.equal((await localBackup())?.words[0].meaning,word.meaning);assert.equal((await load()).words[0].meaning,"updated meaning");assert.equal(saved.revision,state.revision+1);});

@@ -40,7 +40,7 @@ export async function load():Promise<State>{
    return validateBackup({...meta,words:words.sort((a,b)=>b.createdAt-a.createdAt),reviews,attempts:attempts.sort((a,b)=>a.at-b.at)});
  }finally{db.close();}
 }
-export async function persist(state:State,expected:number,previous?:State):Promise<State>{
+export async function persist(state:State,expected:number,previous?:State,forceBackup=false):Promise<State>{
  const db=await open(),next={...state,revision:expected+1};
  try{return await new Promise<State>((resolve,reject)=>{
    const tx=db.transaction([...STORES,LEGACY],"readwrite"),meta=tx.objectStore("meta");
@@ -53,7 +53,7 @@ export async function persist(state:State,expected:number,previous?:State):Promi
        try{
          const day=new Date().toISOString().slice(0,10), backupDay=old?.backupDay,nextWordIds=new Set(next.words.map(w=>w.id));
          if(previous&&previous.words.length&&backupDay!==day)tx.objectStore("backups").put(previous,"daily");
-         if(previous&&(previous.words.some(w=>!nextWordIds.has(w.id))||previous.attempts.length>state.attempts.length))tx.objectStore("backups").put(previous,"before-destructive");
+         if(previous&&(forceBackup||previous.words.some(w=>!nextWordIds.has(w.id))||previous.attempts.length>state.attempts.length))tx.objectStore("backups").put(previous,"before-destructive");
          meta.put({...split(next),backupDay:previous?.words.length?day:backupDay},KEY);
          const words=tx.objectStore("words"),reviews=tx.objectStore("reviews"),attempts=tx.objectStore("attempts");
          if(!previous||!old){words.clear();reviews.clear();attempts.clear();}

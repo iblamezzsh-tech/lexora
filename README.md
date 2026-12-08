@@ -57,3 +57,5 @@ Scheduled mixed review now considers both aggregate and individual skill due dat
 
 ### Release updates
 Daily review selects overdue skills as well as recognition, and review summaries retain session IDs and active time. Offline releases install in the background and wait for the user to activate an update outside a study session. Older cached assets are retained for one generation. Browser-cleared data still requires an external backup. No AI grading or cloud service is implied.
+
+Local recovery can restore a valid snapshot directly from Settings; a new recovery copy is written before every explicit workspace replacement. The large-library regression covers a 5,000-word import, validation, and daily queue on the CI runner; it is not a real-device speed measurement.

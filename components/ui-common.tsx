@@ -4,7 +4,7 @@ import {dayKey,type State} from "../lib/model";
 export const dateText=(time:number)=>new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"}).format(time);
 export function Panel({children,className=""}:{children:ReactNode;className?:string}){return <section className={"panel "+className}>{children}</section>}
 export function Empty({title,description,action}:{title:string;description:string;action?:ReactNode}){return <div className="empty"><span className="empty-mark" aria-hidden="true">✳</span><h3>{title}</h3><p>{description}</p>{action}</div>}
-export type Mutate=(fn:(state:State)=>State)=>Promise<boolean>;
+export type Mutate=(fn:(state:State)=>State,options?:{backup?:boolean})=>Promise<boolean>;
 
 export function Activity({data}:{data:State}){
  const dates=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d;});

@@ -9,7 +9,7 @@ export default function Study({session,word,strict,pronunciation,busy,onRate,onP
  const [initial]=useState(()=>getDraft(session));
  const [shown,setShown]=useState(initial.shown),[answer,setAnswer]=useState(initial.answer);
  const [elapsed,setElapsed]=useState(initial.elapsed??0);
- useEffect(()=>{const id=window.setInterval(()=>setElapsed(v=>v+1),1000);return()=>window.clearInterval(id);},[]);
+ useEffect(()=>{const id=window.setInterval(()=>{if(document.visibilityState==="visible")setElapsed(v=>v+1);},1000);return()=>window.clearInterval(id);},[]);
  const touchStart=useRef<{x:number;y:number}|null>(null);
  const correct=typed&&gradeAnswer(q,answer,strict);
  const submitRef=useRef(onRate),pauseRef=useRef(onPause),draftRef=useRef(onDraft);

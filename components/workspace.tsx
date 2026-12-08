@@ -39,10 +39,10 @@ export default function Workspace(){
  useEffect(()=>{if(typeof BroadcastChannel==="undefined")return;const bus=new BroadcastChannel("lexora-revision");channel.current=bus;let active=true;
  bus.onmessage=()=>{if(busyRef.current)return;if(interacting.current){setNotice("Another tab changed the workspace. Reload before saving to avoid conflicts.");return;}void load().then(next=>{if(active&&!busyRef.current&&!interacting.current&&next.revision>(current.current?.revision??-1)){current.current=next;setData(next);setStudying(false);setComplete(false);setEditor(null);setBulk(false);setNotice("Workspace updated from another tab");}}).catch(()=>{});};
  return()=>{active=false;bus.close();channel.current=null;};},[]);
- const mutate:Mutate=async fn=>{
+ const mutate:Mutate=async (fn,options)=>{
    if(busyRef.current||!current.current)return false;
    busyRef.current=true;setBusy(true);setError("");
-   try{const next=await persist(fn(current.current),current.current.revision,current.current);current.current=next;setData(next);setClock(Date.now());channel.current?.postMessage({revision:next.revision});return true;}
+   try{const next=await persist(fn(current.current),current.current.revision,current.current,options?.backup);current.current=next;setData(next);setClock(Date.now());channel.current?.postMessage({revision:next.revision});return true;}
    catch(e){setError(e instanceof Error?e.message:"Could not save. Your previous data is unchanged.");return false;}
    finally{busyRef.current=false;setBusy(false);}
  };
