@@ -736,8 +736,7 @@ body {
     font-size: 35px;
   }
   .ritual-art {
-    opacity: 0.18;
-    width: 32%;
+    display: none;
   }
   .paper {
     scale: 0.64;
@@ -844,9 +843,6 @@ body {
   .ritual-content {
     width: 100%;
     padding-right: 20px;
-  }
-  .ritual-art {
-    opacity: 0.18;
   }
   .starter-list {
     grid-template-columns: 1fr;
