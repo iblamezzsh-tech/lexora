@@ -15,7 +15,7 @@ test("capture, persist, recall, and resume",async({page})=>{
  await page.getByRole("button",{name:/3 Good/}).click();
  await expect(page.getByTestId("session-complete")).toBeVisible();
  await page.getByRole("button",{name:"Back to Today"}).click();
- await expect(page.getByText("Daily goal",{exact:false}).first()).toBeVisible();
+ await expect(page.getByText(/TODAY.S GOAL/i).first()).toBeVisible();
 });
 test("starter pack, filtering, theme persistence and responsive width",async({page})=>{
  await page.goto("/");
@@ -33,4 +33,49 @@ test("starter pack, filtering, theme persistence and responsive width",async({pa
  await page.reload();
  await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test("offline reload preserves saved vocabulary after app shell is ready",async({page,context})=>{
+ await page.goto("/");
+ await page.getByLabel("English word or phrase",{exact:true}).fill("resilient");
+ await page.getByLabel("Translation or meaning",{exact:true}).fill("able to recover");
+ await page.getByRole("button",{name:"Save word"}).click();
+ await expect(page.getByRole("status")).toHaveText("Word saved");
+ await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ await context.setOffline(true);
+ await page.reload();
+ await expect(page.getByRole("heading",{name:"Make words yours."})).toBeVisible();
+ await expect(page.getByRole("button",{name:/resilient able to recover/})).toBeVisible();
+ await context.setOffline(false);
+});
+test("wrong recall is retried and unfinished review survives reload",async({page})=>{
+ await page.goto("/");
+ await page.getByLabel("English word or phrase",{exact:true}).fill("mitigate");
+ await page.getByLabel("Translation or meaning",{exact:true}).fill("reduce");
+ await page.getByRole("button",{name:"Save word"}).click();
+ await expect(page.getByRole("status")).toHaveText("Word saved");
+ await page.getByRole("button",{name:/Start learning/}).click();
+ await page.getByRole("button",{name:"Reveal answer"}).click();
+ await page.getByRole("button",{name:/1 Again/}).click();
+ await expect(page.getByText("2 of 2",{exact:true})).toBeVisible();
+ await page.reload();
+ await page.getByRole("button",{name:/Continue session/}).click();
+ await expect(page.getByText("2 of 2",{exact:true})).toBeVisible();
+ await page.getByRole("button",{name:"Reveal answer"}).click();
+ await page.getByRole("button",{name:/3 Good/}).click();
+ await expect(page.getByTestId("session-complete")).toBeVisible();
+});
+test("dictionary selection is editable and keeps the source",async({page})=>{
+ await page.route("https://api.dictionaryapi.dev/api/v2/entries/en/allocate",route=>route.fulfill({json:[{phonetic:"/ˈæləkeɪt/",sourceUrls:["https://en.wiktionary.org/wiki/allocate"],meanings:[{partOfSpeech:"verb",definitions:[{definition:"Assign for a purpose"}]}]}]}));
+ await page.goto("/");
+ await page.getByLabel("English word or phrase",{exact:true}).fill("allocate");
+ await page.getByRole("button",{name:/Look up English definition/}).click();
+ await page.getByRole("button",{name:/Assign for a purpose/}).click();
+ await expect(page.getByLabel("Translation or meaning",{exact:true})).toHaveValue("Assign for a purpose");
+ await page.getByLabel("Translation or meaning",{exact:true}).fill("ajratmoq");
+ await page.getByRole("button",{name:"Save word"}).click();
+ await expect(page.getByRole("status")).toHaveText("Word saved");
+ await page.getByRole("button",{name:/allocate ajratmoq/}).click();
+ await expect(page.getByLabel("Source",{exact:true})).toHaveValue(/Free Dictionary API/);
 });

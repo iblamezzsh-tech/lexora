@@ -19,3 +19,10 @@ test("backup rejects out-of-range review and spreadsheet exports neutralise form
  assert.throws(()=>validateBackup({...s,reviews:{x:{...s.reviews.x,interval:9999}}}));
  assert.equal(csvCell("=1+1"),'"\'=1+1"');
 });
+
+test("legacy database migration preserves vocabulary, revision and history",async()=>{
+ await new Promise<void>((resolve,reject)=>{const req=indexedDB.deleteDatabase("lexora");req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);});
+ const old=saveWord(emptyState(),{...blankWord,term:"coherent",meaning:"logical"},"old",1700000000000);
+ await new Promise<void>((resolve,reject)=>{const req=indexedDB.open("lexora",1);req.onupgradeneeded=()=>req.result.createObjectStore("workspace");req.onsuccess=()=>{const db=req.result,tx=db.transaction("workspace","readwrite");tx.objectStore("workspace").put({...old,revision:7},"state");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};};req.onerror=()=>reject(req.error);});
+ const migrated=await load();assert.equal(migrated.revision,7);assert.equal(migrated.words[0].term,"coherent");assert.equal((await localBackup())?.words[0].id,"old");
+});

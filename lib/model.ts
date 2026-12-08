@@ -157,3 +157,19 @@ export function streak(attempts:Attempt[],now:number):number {
   if(!dates.has(dayKey(d.getTime()))) d.setDate(d.getDate()-1);
   let n=0;while(dates.has(dayKey(d.getTime()))) {n++;d.setDate(d.getDate()-1);}return n;
 }
+
+/** Import once, with constant-time duplicate checks and atomic validation. */
+export function bulkAdd(s:State,inputs:WordContent[],makeId:()=>string,now:number):{state:State;added:number;skipped:number}{
+ const seen=new Set(s.words.map(w=>JSON.stringify([normalize(w.term),normalize(w.meaning)])));
+ const ids=new Set(s.words.map(w=>w.id)),words:Word[]=[],reviews={...s.reviews},collections=new Set(s.collections);
+ let skipped=0;
+ for(const input of inputs){
+   const term=input.term.trim(),meaning=input.meaning.trim(),key=JSON.stringify([normalize(term),normalize(meaning)]);
+   if(!term||!meaning||term.length>180||meaning.length>2000)throw Error("Each imported item needs a valid word and meaning.");
+   if(seen.has(key)){skipped++;continue;}
+   const id=makeId();if(ids.has(id))throw Error("Duplicate identifier.");
+   seen.add(key);ids.add(id);words.push({...input,term,meaning,id,createdAt:now,updatedAt:now});reviews[id]=newReview(now);
+   if(input.collection)collections.add(input.collection);
+ }
+ return {state:{...s,words:[...words.reverse(),...s.words],reviews,collections:[...collections]},added:words.length,skipped};
+}

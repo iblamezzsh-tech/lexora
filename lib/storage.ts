@@ -52,8 +52,9 @@ export async function persist(state:State,expected:number,previous?:State):Promi
        if(revision!==expected){reason=Error("Another tab changed your data. Reload before continuing.");tx.abort();return;}
        try{
          const day=new Date().toISOString().slice(0,10), backupDay=old?.backupDay;
-         if(previous&&backupDay!==day)tx.objectStore("backups").put(previous,"daily");
-         meta.put({...split(next),backupDay:day},KEY);
+         if(previous&&previous.words.length&&backupDay!==day)tx.objectStore("backups").put(previous,"daily");
+         if(previous&&(state.words.length<previous.words.length||state.attempts.length<previous.attempts.length))tx.objectStore("backups").put(previous,"before-destructive");
+         meta.put({...split(next),backupDay:previous?.words.length?day:backupDay},KEY);
          const words=tx.objectStore("words"),reviews=tx.objectStore("reviews"),attempts=tx.objectStore("attempts");
          if(!previous||!old){words.clear();reviews.clear();attempts.clear();}
          const oldWords=new Map(previous?.words.map(w=>[w.id,w]));
@@ -74,7 +75,7 @@ export async function recoveryExport():Promise<unknown>{
  const values=await Promise.all([...STORES,LEGACY].map(name=>request(tx.objectStore(name).getAll())));
  return Object.fromEntries([...STORES,LEGACY].map((name,i)=>[name,values[i]]));}finally{db.close();}
 }
-export async function localBackup():Promise<State|null>{const db=await open();try{const tx=db.transaction("backups","readonly");const store=tx.objectStore("backups");const [daily,legacy]=await Promise.all([request(store.get("daily")),request(store.get("pre-migration"))]);return daily||legacy?validateBackup(daily??legacy):null;}finally{db.close();}}
+export async function localBackup():Promise<State|null>{const db=await open();try{const tx=db.transaction("backups","readonly");const store=tx.objectStore("backups");const candidates=await Promise.all([request(store.get("daily")),request(store.get("pre-migration")),request(store.get("before-destructive"))]);const valid=candidates.filter(Boolean).map(v=>validateBackup(v)).sort((a,b)=>b.revision-a.revision);return valid[0]??null;}finally{db.close();}}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 const timestamp=(v:unknown):v is number=>finite(v)&&v<=8640000000000000;
