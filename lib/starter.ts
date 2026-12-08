@@ -1,4 +1,5 @@
 import { blankWord, normalize, bulkAdd, type WordContent, type State } from "./model";
+import {STUDY_PACKS} from "./study-packs";
 export const PACK_NAME="Academic essentials";
 type Entry=[term:string,meaning:string,uzbek:string,pos:string,synonyms:string,example:string,collocations:string,family:string];
 const entries:Entry[]=[
@@ -24,7 +25,7 @@ const entries:Entry[]=[
  ["empirical","Based on observation or experience rather than theory alone","kuzatuv yoki tajribaga asoslangan","adjective","observational, evidence-based","The study provides empirical evidence for the theory.","empirical evidence; empirical research","empirically (adverb)"]
 ];
 export const ACADEMIC_PACK:WordContent[]=entries.map(([term,meaning,uzbek,pos,synonyms,example,collocations,family])=>({...blankWord,term,meaning,definition:meaning,uzbek,pos,synonyms,example,collocations,family,collection:PACK_NAME,category:"General English",source:"Lexora curated starter pack"}));
-export function packSuggestion(term:string){return ACADEMIC_PACK.find(w=>normalize(w.term)===normalize(term));}
+export function packSuggestion(term:string){return ACADEMIC_PACK.find(w=>normalize(w.term)===normalize(term))??STUDY_PACKS.flatMap(p=>p.words).find(w=>normalize(w.term)===normalize(term));}
 export function importPack(state:State,now:number,makeId:()=>string):State {
  const known=new Set(state.words.map(w=>normalize(w.term)));
  return bulkAdd(state,ACADEMIC_PACK.filter(w=>!known.has(normalize(w.term))),makeId,now).state;

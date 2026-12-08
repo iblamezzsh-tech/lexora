@@ -6,17 +6,18 @@ export type Rating = 1|2|3|4;
 export type Theme = "light"|"dark"|"system";
 export const CATEGORIES = ["General English","IELTS Reading","IELTS Writing","IELTS Listening","IELTS Speaking","SAT Reading and Writing"] as const;
 export type Category = typeof CATEGORIES[number];
+export interface ExamExercise {mode:"context"|"paraphrase";prompt:string;answer:string;distractors:string[];explanation:string}
 export interface WordContent {
   term:string; meaning:string; definition:string; uzbek:string; russian:string;
   pos:string; ipa:string; example:string; synonyms:string; antonyms:string;
   collocations:string; family:string; source:string; notes:string;
-  collection:string; memberships?:string[]; variants?:string; category:Category; favorite:boolean;
+  collection:string; memberships?:string[]; variants?:string; exam?:ExamExercise; category:Category; favorite:boolean;
 }
 export interface Word extends WordContent { id:string; createdAt:number; updatedAt:number; memoryResetAt?:number }
 export interface Review { due:number; interval:number; repetitions:number; lapses:number; stage:"new"|"learning"|"review"; memory?: Memory; skills?: Partial<Record<ExerciseMode,Review>>; resetAt?:number }
 export interface Memory { stability:number; difficulty:number; elapsed_days:number; scheduled_days:number; learning_steps:number; reps:number; lapses:number; state:0|1|2|3; last_review?:number }
 export interface Attempt { id:string; wordId:string; at:number; mode:ExerciseMode; rating:Rating; correct:boolean; answer:string; expected:string; selfAssessed:boolean; sessionId?:string; activeMs?:number; }
-export interface Question { wordId:string; mode:ExerciseMode; prompt:string; expected:string; options:string[] }
+export interface Question { wordId:string; mode:ExerciseMode; prompt:string; expected:string; options:string[]; choices?:string[]; explanation?:string }
 export interface Session { id:string; mode:Mode; questions:Question[]; index:number; startedAt:number; draft?:string; revealed?:boolean; targetMs?:number; elapsedMs?:number }
 export interface Settings { theme:Theme; goal:number; newLimit:number; strict:boolean; pronunciation?:"en-US"|"en-GB"; retention?:number }
 export interface State { version:1; revision:number; words:Word[]; reviews:Record<string,Review>; attempts:Attempt[]; collections:string[]; settings:Settings; session:Session|null }
@@ -59,7 +60,7 @@ export function saveWord(s:State,input:WordContent,id:string,now:number,editing=
   const item:Word=withMemberships({...input,term,meaning,id,createdAt:old?.createdAt??now,updatedAt:now},memberships(input));
   const changed=old&&(normalize(old.term)!==normalize(term)||normalize(old.meaning)!==normalize(meaning));
   const invalidSkills:ExerciseMode[]=old?(["reverse","spelling","context","paraphrase","family"] as ExerciseMode[]).filter(mode=>mode==="reverse"||mode==="spelling"?(old.variants??"")!==(item.variants??""):mode==="context"?old.example!==item.example||(old.variants??"")!==(item.variants??""):mode==="paraphrase"?old.example!==item.example||old.synonyms!==item.synonyms:old.family!==item.family):[];
-  if(changed)item.memoryResetAt=now;
+  if(changed){item.memoryResetAt=now;delete item.exam;}else if(old&&((item.exam?.mode==="context"&&old.example!==item.example)||(item.exam?.mode==="paraphrase"&&(old.example!==item.example||old.synonyms!==item.synonyms))))delete item.exam;
   else if(old?.memoryResetAt!==undefined)item.memoryResetAt=old.memoryResetAt;
   const invalidSession=old&&s.session?.questions.slice(s.session.index).some(q=>q.wordId===id&&(changed||invalidSkills.includes(q.mode)||(q.mode==="writing"&&old.example!==item.example)));
   const collections=[...new Set([...s.collections,...memberships(item)])];
@@ -83,6 +84,7 @@ export function dueWords(s:State,now:number):Word[] {
 const escapeRegex=(s:string)=>s.replace(/[.*+?^$${}()|[\]\\]/g,"\\$&");
 export function question(w:Word,mode:ExerciseMode,variant=0):Question|null {
   const base={wordId:w.id,mode,options:[] as string[]};
+  if(w.exam?.mode===mode){const choices=[w.exam.answer,...w.exam.distractors],offset=(variant+Array.from(w.term).reduce((n,c)=>n+c.charCodeAt(0),0))%choices.length;return {...base,prompt:w.exam.prompt,expected:w.exam.answer,choices:[...choices.slice(offset),...choices.slice(0,offset)],explanation:w.exam.explanation};}
   if(mode==="flashcard") return {...base,prompt:w.term,expected:w.meaning};
   if(mode==="reverse"||mode==="spelling") return {...base,prompt:w.meaning,expected:w.term,options:(w.variants??"").split(/[;\n]/).map(x=>x.trim()).filter(x=>x.length>0&&x.length<=180).slice(0,12)};
   if(mode==="paraphrase") {
@@ -166,7 +168,7 @@ export function record(s:State,sessionId:string,index:number,rating:Rating,answe
   const questions=!correct&&!prior&&session.questions.length<100?[...session.questions,q]:session.questions;
   return {...s,reviews:nextReviews,attempts:[...s.attempts,attempt],session:timeUp||nextIndex>=questions.length?null:{...session,questions,index:nextIndex,draft:"",revealed:false,elapsedMs}};
 }
-export function isTyped(q:Question){return ["reverse","spelling","context"].includes(q.mode)||(q.mode==="family"&&q.options.length>0);}
+export function isTyped(q:Question){return !!q.choices?.length||["reverse","spelling","context"].includes(q.mode)||(q.mode==="family"&&q.options.length>0);}
 export function gradeAnswer(q:Question,answer:string,strict:boolean){const exact=strict&&q.mode==="spelling";return [q.expected,...q.options].some(v=>checkAnswer(answer,v,exact));}
 export function restoreSkills(review:Review,attempts:Attempt[]):Review {if(review.skills)return review;const skills:Partial<Record<ExerciseMode,Review>>={};for(const a of attempts.filter(x=>x.mode!=="writing").sort((a,b)=>a.at-b.at))skills[a.mode]=schedule(skills[a.mode]??newReview(a.at),a.correct?a.rating:1,a.at);return Object.keys(skills).length?{...review,skills}:review;}
 export function checkAnswer(answer:string,expected:string,strict:boolean) {
