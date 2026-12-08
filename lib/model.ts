@@ -107,6 +107,14 @@ export function question(w:Word,mode:ExerciseMode,variant=0):Question|null {
   }
   return {...base,prompt:"Write a natural sentence using “"+w.term+"”.",expected:w.example||w.meaning};
 }
+export function seedCurriculum(word:Word,review:Review,attempts:Attempt[]):Review{
+ const skills={...review.skills};let changed=false;
+ const success=(m:ExerciseMode)=>attempts.filter(a=>a.mode===m&&a.correct&&a.rating>=3).sort((a,b)=>a.at-b.at)[0]?.at;
+ const unlock=(mode:ExerciseMode,at:number|undefined,delay:number)=>{if(at!==undefined&&!skills[mode]&&question(word,mode)){skills[mode]=newReview(at+delay*DAY);changed=true;}};
+ const recognition=success("flashcard");unlock("reverse",recognition,1);unlock("spelling",recognition,2);
+ const production=[success("reverse"),success("spelling")].filter((x):x is number=>x!==undefined).sort((a,b)=>a-b)[0];unlock("context",production,1);unlock("paraphrase",production,2);unlock("family",production,3);
+ return changed?{...review,skills}:review;
+}
 export function startSession(s:State,mode:Mode,count:number,now:number,id:string,reviewOnly=false,collection=""):State {
   if(!Number.isInteger(count)||count<1||count>100)throw Error("Choose between 1 and 100 questions.");
   const modes:ExerciseMode[]=["flashcard","reverse","spelling","context","paraphrase","family","writing"];

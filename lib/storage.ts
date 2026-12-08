@@ -1,4 +1,4 @@
-import { emptyState, restoreMemory, restoreSkills, memberships, DEFAULT_SETTINGS, CATEGORIES, blankWord, MODES, type State, type Word, type Review, type Attempt, type Settings, type Session } from "./model";
+import { emptyState, restoreMemory, restoreSkills, seedCurriculum, memberships, DEFAULT_SETTINGS, CATEGORIES, blankWord, MODES, type State, type Word, type Review, type Attempt, type Settings, type Session } from "./model";
 const DB="lexora", LEGACY="workspace", KEY="state";
 const STORES=["meta","words","reviews","attempts","backups"] as const;
 type Meta=Omit<State,"words"|"reviews"|"attempts"> & {backupDay?:string};
@@ -43,7 +43,7 @@ export async function load():Promise<State>{
 export async function persist(state:State,expected:number,previous?:State,forceBackup=false):Promise<State>{
  const next={...state,revision:expected+1};
  // Validate before opening a write transaction; retain object identities for incremental writes.
- const checked=validateBackup(next);if(next.session&&!checked.session)throw Error("Session data is invalid.");
+ const checked=validateBackup(next,false);if(next.session&&!checked.session)throw Error("Session data is invalid.");
  const db=await open();
  try{return await new Promise<State>((resolve,reject)=>{
    const tx=db.transaction([...STORES,LEGACY],"readwrite"),meta=tx.objectStore("meta");
@@ -86,7 +86,7 @@ const validId=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length
 const bounded=(v:unknown,max=2000):v is string=>typeof v==="string"&&v.length<=max;
 const str=(v:unknown):v is string=>typeof v==="string";
 const rating=(v:unknown)=>[1,2,3,4].includes(v as number);
-export function validateBackup(raw:unknown):State {
+export function validateBackup(raw:unknown,hydrate=true):State {
   if(!object(raw)||raw.version!==1||!Array.isArray(raw.words)||!object(raw.reviews)||!Array.isArray(raw.attempts)||!Array.isArray(raw.collections)||!object(raw.settings)) throw Error("Unsupported or invalid Lexora backup.");
   const words:Word[]=raw.words.map(w=>{
     if(!object(w)||!validId(w.id)||!timestamp(w.createdAt)||!timestamp(w.updatedAt)||!str(w.term)||!w.term.trim()||w.term.length>180||!str(w.meaning)||!w.meaning.trim()||w.meaning.length>2000) throw Error("Invalid vocabulary entry.");
@@ -117,9 +117,9 @@ export function validateBackup(raw:unknown):State {
     return a as unknown as Attempt;
   });
   if(new Set(attempts.map(a=>a.id)).size!==attempts.length||!raw.collections.every(c=>bounded(c,2000))) throw Error("Invalid history or collections.");
-  const history=new Map<string,Attempt[]>();
+  if(hydrate){const history=new Map<string,Attempt[]>();
   for(const a of attempts){const list=history.get(a.wordId)??[];list.push(a);history.set(a.wordId,list);}
-  for(const w of words){const entries=(history.get(w.id)??[]).filter(a=>a.at>=(w.memoryResetAt??w.createdAt));reviews[w.id]=restoreSkills(restoreMemory(reviews[w.id],entries),entries);}
+  for(const w of words){const entries=(history.get(w.id)??[]).filter(a=>a.at>=(w.memoryResetAt??w.createdAt));reviews[w.id]=seedCurriculum(w,restoreSkills(restoreMemory(reviews[w.id],entries),entries),entries);}}
   const s=raw.settings;
   const settings:Settings={...DEFAULT_SETTINGS,theme:["light","dark","system"].includes(s.theme as string)?s.theme as Settings["theme"]:"system",goal:finite(s.goal)?Math.max(1,Math.min(200,Math.round(s.goal))):10,newLimit:finite(s.newLimit)?Math.min(100,Math.round(s.newLimit)):10,strict:typeof s.strict==="boolean"?s.strict:true,pronunciation:s.pronunciation==="en-GB"?"en-GB":"en-US",retention:typeof s.retention==="number"&&s.retention>=0.8&&s.retention<=0.95?s.retention:0.9};
   let session:Session|null=null;
